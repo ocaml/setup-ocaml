@@ -14,14 +14,15 @@ import { createBuildTarget, OpamOutputSchema } from "./opam-detector.js";
 
 const retrieveOpamLocalPackages = async () => {
   const globber = await glob.create("*.opam");
-  const fpaths = await globber.glob();
-  return fpaths;
+
+  return await globber.glob();
 };
 
 const createManifest = async (fpath: string) => {
   const temp = await fs.mkdtemp(
     path.join(os.tmpdir(), "setup-ocaml-opam-tree-")
   );
+
   const tempJson = path.join(temp, "tmp.json");
   const { name } = path.parse(fpath);
   await exec(
@@ -36,24 +37,31 @@ const createManifest = async (fpath: string) => {
     ],
     { silent: true }
   );
+
   const output = OpamOutputSchema.parse(
     JSON.parse(await fs.readFile(tempJson, "utf-8"))
   );
+
   const githubWorkspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const opamPackagePath = path.normalize(path.relative(githubWorkspace, fpath));
+
   return createBuildTarget(output, opamPackagePath);
 };
 
+/** Submits dependency snapshots for `*.opam` files in the working directory. */
 export const analysis = async () => {
   const snapshot = new Snapshot({
     name: "ocaml/setup-ocaml/analysis",
     url: "https://github.com/ocaml/setup-ocaml/tree/master/analysis",
     version: "0.0.0",
   });
+
   const fpaths = await retrieveOpamLocalPackages();
+
   for (const fpath of fpaths) {
     // oxlint-disable-next-line no-await-in-loop -- run opam for one package at a time
     snapshot.addManifest(await createManifest(fpath));
   }
+
   await submitSnapshot(snapshot);
 };

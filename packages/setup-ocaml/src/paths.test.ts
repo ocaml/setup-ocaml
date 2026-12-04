@@ -8,6 +8,7 @@ describe("Windows path conversion", () => {
       String.raw`D:\a\setup-ocaml\setup-ocaml\_opam`,
       String.raw`C:\Users\runneradmin\AppData\Local\Temp\gpg`,
     ];
+
     const output = windowsPaths
       .map((windowsPath) =>
         [
@@ -17,6 +18,7 @@ describe("Windows path conversion", () => {
         ].join("\n")
       )
       .join("\n");
+
     expect(output).toMatchInlineSnapshot(`
     D:\\a\\setup-ocaml\\setup-ocaml\\_opam
       msys2:  /d/a/setup-ocaml/setup-ocaml/_opam

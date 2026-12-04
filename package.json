@@ -16,7 +16,14 @@
     "typecheck": "vp run --recursive typecheck"
   },
   "devDependencies": {
+    "@interfere/landmines": "0.1.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-github": "6.1.2",
+    "eslint-plugin-jsdoc": "65.6.3",
+    "eslint-plugin-sonarjs": "4.2.3",
+    "eslint-plugin-tsdoc": "0.5.4",
     "knip": "6.50.0",
+    "oxlint-plugin-react-doctor": "0.9.23",
     "ultracite": "8.3.2",
     "vite-plus": "1.9.0"
   },

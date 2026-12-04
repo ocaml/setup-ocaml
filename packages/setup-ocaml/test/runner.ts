@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import path from "node:path";
 import * as process from "node:process";
@@ -25,6 +26,11 @@ const actionInputDefaults = Object.entries(
   ).inputs
 ).map(([name, input]) => [name, input.default ?? ""] as const);
 
+/**
+ * Writes action inputs into the environment variables GitHub Actions reads.
+ *
+ * @param overrides - Input names and values that replace the action defaults.
+ */
 export const setInputs = (overrides: Record<string, string> = {}) => {
   const inputs = {
     ...Object.fromEntries(actionInputDefaults),
@@ -32,6 +38,7 @@ export const setInputs = (overrides: Record<string, string> = {}) => {
     "ocaml-compiler": "5.5",
     ...overrides,
   };
+
   for (const [name, value] of Object.entries(inputs)) {
     vi.stubEnv(`INPUT_${name.toUpperCase()}`, value);
   }
@@ -41,6 +48,7 @@ const asset = (name: string) => ({
   browser_download_url: `http://127.0.0.1:1/${name}`,
   name,
 });
+
 const opamRelease = (version: string) => ({
   assets: [
     "x86_64-linux",
@@ -53,11 +61,13 @@ const opamRelease = (version: string) => ({
   ]),
   tag_name: version,
 });
+
 const compilerPackages = (versions: string[]) =>
   versions.map((version) => ({
     path: `packages/ocaml-base-compiler/ocaml-base-compiler.${version}`,
     type: "dir",
   }));
+
 const githubApi = new Map<string, unknown>([
   [
     "/repos/ocaml/opam/releases",
@@ -87,6 +97,7 @@ const githubServer = http.createServer((request, response) => {
   const route = decodeURIComponent(
     new URL(request.url ?? "/", "http://127.0.0.1").pathname
   );
+
   githubRequests.push(`${request.method} ${route}`);
   const body = githubApi.get(route);
   response.writeHead(body === undefined ? 404 : 200, {
@@ -94,11 +105,20 @@ const githubServer = http.createServer((request, response) => {
   });
   response.end(JSON.stringify(body ?? { message: "Not Found" }));
 });
+
 githubServer.listen(0, "127.0.0.1");
+
 await once(githubServer, "listening");
+
 githubServer.unref();
+
+const isPipeAddress = (
+  address: AddressInfo | string | null
+): address is string => typeof address === "string";
+
 const githubAddress = githubServer.address();
-if (githubAddress === null || typeof githubAddress === "string") {
+
+if (githubAddress === null || isPipeAddress(githubAddress)) {
   throw new Error("The fake GitHub API is not listening on a TCP port");
 }
 

@@ -82,16 +82,20 @@ describe(readInputs, () => {
       .map((overrides) => {
         setInputs(overrides);
         const [[name, value] = []] = Object.entries(overrides);
+
         try {
           readInputs();
+
           return `${name}: ${value}\n  accepted`;
         } catch (error) {
           const message =
             error instanceof Error ? error.message : String(error);
+
           return `${name}: ${value}\n  ${message.replaceAll("\n", "\n  ")}`;
         }
       })
       .join("\n");
+
     expect(output).toMatchInlineSnapshot(`
     windows-environment: wsl
       Invalid windows-environment value 'wsl'. Supported values: cygwin, msys2

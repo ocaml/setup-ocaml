@@ -7,7 +7,7 @@ import { promises as promises$1 } from "node:fs";
 import * as util from "util";
 import * as os from "node:os";
 import path$1 from "node:path";
-import { A as group, B as __commonJSMin, C as addPath, D as getBooleanInput, E as exportVariable, F as getExecOutput, H as __toESM, I as cp, L as mkdirP, M as isDebug, N as notice, O as getInput, P as exec, R as rmRF, S as string, T as error, _ as MSYS2_ROOT, a as restoreDuneCache, b as RUNNER_ENVIRONMENT, c as saveOpamCache, d as create, f as ARCHITECTURE, g as GITHUB_WORKSPACE, h as DUNE_CACHE_ROOT, j as info, l as toMsysPath, m as CYGWIN_ROOT_BIN, n as installDune, o as restoreOpamCache, p as CYGWIN_BASH_ENV, t as createOctokit, u as require_semver, v as OPAM_ROOT, w as debug, x as record, y as PLATFORM, z as HttpClient } from "./github-client.mjs";
+import { B as HttpClient, C as string, D as exportVariable, E as error, F as exec, I as getExecOutput, L as cp, M as info, N as isDebug, O as getBooleanInput, P as notice, R as mkdirP, S as record, T as debug, U as __toESM, V as __commonJSMin, _ as GITHUB_WORKSPACE, a as restoreDuneCache, b as PLATFORM, c as saveOpamCache, d as require_semver, f as create, g as DUNE_CACHE_ROOT, h as CYGWIN_ROOT_BIN, j as group, k as getInput, l as toMsysPath, m as CYGWIN_BASH_ENV, n as installDune, o as restoreOpamCache, p as ARCHITECTURE, t as createOctokit, u as cache_exports, v as MSYS2_ROOT, w as addPath, x as RUNNER_ENVIRONMENT, y as OPAM_ROOT, z as rmRF } from "./github-client.mjs";
 import { ok } from "assert";
 import * as stream from "stream";
 import * as fs from "node:fs/promises";
@@ -6707,6 +6707,11 @@ const parseWindowsCompiler = (input) => {
 	if (value !== "mingw" && value !== "msvc") throw new Error(`Invalid windows-compiler value '${value}'. Supported values: mingw, msvc`);
 	return value;
 };
+/**
+* Reads the setup-ocaml action inputs from the environment.
+*
+* @returns The parsed action inputs.
+*/
 const readInputs = () => {
 	const ocamlCompiler = getInput("ocaml-compiler", { required: true });
 	const opamRepositoriesLowestPriorityFirst = parseOpamRepositories(getInput("opam-repositories"));
@@ -7108,6 +7113,11 @@ const disableManDbAutoUpdate = async () => {
 		if (error instanceof Error) info(error.message);
 	}
 };
+/**
+* Installs system packages opam needs on Linux or macOS.
+*
+* @param platform - Host platform, excluding Windows.
+*/
 const installUnixSystemPackages = async (platform) => {
 	if (await skipPackageManagement()) return;
 	switch (platform) {
@@ -7140,6 +7150,11 @@ const installUnixSystemPackages = async (platform) => {
 		default: throw new Error(`Unhandled platform: ${String(platform)}`);
 	}
 };
+/**
+* Installs the MSYS2 packages a Windows opam root needs before init.
+*
+* @param windowsCompiler - Compiler toolchain that decides whether GCC is installed.
+*/
 const installMsys2Packages = async (windowsCompiler) => {
 	const packages = [
 		"make",
@@ -7155,6 +7170,11 @@ const installMsys2Packages = async (windowsCompiler) => {
 		...packages
 	]);
 };
+/**
+* Refreshes the system package index before retrying an installation.
+*
+* @param platform - Host platform, excluding Windows.
+*/
 const updateUnixPackageIndexFiles = async (platform) => {
 	if (await skipPackageManagement()) return;
 	switch (platform) {
@@ -7170,7 +7190,8 @@ const updateUnixPackageIndexFiles = async (platform) => {
 
 // src/opam.ts
 const OPAM_STABLE_VERSION_RANGE = "<2.7.0";
-const EXECUTABLE_PERMISSION = 493;
+const EXECUTABLE_PERMISSION = 448;
+const OPAM_ALL_SWITCHES = "--all-switches";
 const OPAM_DEV_PUBLIC_KEY_URL = "https://opam.ocaml.org/opam-dev-pubkey.pgp";
 const OPAM_DEV_PUBLIC_KEY_FINGERPRINT = "92C526AE50DF39470EB2911BED4CF1CA67CBAA92";
 const toGpgPath = (filePath) => PLATFORM === "windows" ? toMsysPath(filePath) : filePath;
@@ -7203,6 +7224,13 @@ const verifyOpamSignature = async (binaryPath, signaturePath, publicKeyPath) => 
 		});
 	}
 };
+/**
+* Selects the newest opam release that has a signed binary for this runner. A newer match without a signature throws.
+*
+* @param octokit - GitHub client used to list ocaml/opam releases.
+* @param allowPrerelease - When true, any release is eligible, including pre-releases. When false, only stable releases before 2.7.0 are eligible.
+* @returns The selected opam version and its binary and signature URLs.
+*/
 const findLatestOpamRelease = async (octokit, allowPrerelease) => {
 	const semverRange = allowPrerelease ? "*" : OPAM_STABLE_VERSION_RANGE;
 	const data = await octokit.paginate(octokit.rest.repos.listReleases, {
@@ -7280,10 +7308,23 @@ const initializeOpam = async (inputs, initialRepository) => {
 		]);
 	});
 };
+/**
+* Downloads opam when needed and initialises the opam root.
+*
+* @param inputs - Action inputs that select the Windows environment and sandbox.
+* @param release - Opam release whose binary is installed.
+* @param initialRepository - Repository passed to opam init, when the root is new.
+*/
 const setupOpam = async (inputs, release, initialRepository) => {
 	await acquireOpam(release);
 	await initializeOpam(inputs, initialRepository);
 };
+/**
+* Creates a local opam switch for the resolved compiler package.
+*
+* @param ocamlCompiler - Compiler package passed to opam switch create.
+* @param windowsCompiler - Windows toolchain that may add the system-msvc package.
+*/
 const installOcaml = async (ocamlCompiler, windowsCompiler) => {
 	await group("Installing OCaml compiler", async () => {
 		const packages = [ocamlCompiler];
@@ -7297,6 +7338,11 @@ const installOcaml = async (ocamlCompiler, windowsCompiler) => {
 		]);
 	});
 };
+/**
+* Pins each local opam file at its directory so opam can see the VCS.
+*
+* @param fpaths - Absolute paths of the opam files to pin.
+*/
 const pin = async (fpaths) => {
 	if (fpaths.length === 0) return;
 	await group("Pinning local packages", async () => {
@@ -7316,13 +7362,18 @@ const pin = async (fpaths) => {
 const repositoryAdd = async (name, address) => {
 	await exec("opam", [
 		"repository",
-		"--all-switches",
+		OPAM_ALL_SWITCHES,
 		"--set-default",
 		"add",
 		name,
 		address
 	]);
 };
+/**
+* Adds opam repositories in order, from lowest priority to highest.
+*
+* @param repositories - Repositories to add. The first entry has the lowest priority.
+*/
 const repositoryAddAll = async (repositories) => {
 	if (repositories.length === 0) return;
 	await group("Initialising opam repositories", async () => {
@@ -7332,7 +7383,7 @@ const repositoryAddAll = async (repositories) => {
 const repositoryList = async () => {
 	const { exitCode, stdout } = await getExecOutput("opam", [
 		"repository",
-		"--all-switches",
+		OPAM_ALL_SWITCHES,
 		"--short",
 		"list"
 	], {
@@ -7342,17 +7393,19 @@ const repositoryList = async () => {
 	if (exitCode === 0) return stdout.split("\n").map((repository) => repository.trim()).filter((repository) => repository.length > 0);
 	return [];
 };
+/** Removes every repository currently registered with opam. */
 const repositoryRemoveAll = async () => {
 	await group("Removing opam repositories", async () => {
 		const repositories = await repositoryList();
 		if (repositories.length > 0) await exec("opam", [
 			"repository",
-			"--all-switches",
+			OPAM_ALL_SWITCHES,
 			"remove",
 			...repositories
 		]);
 	});
 };
+/** Updates the package lists of the configured opam repositories. */
 const update = async () => {
 	await group("Updating opam repositories", async () => {
 		await exec("opam", ["update"]);
@@ -7364,7 +7417,7 @@ const isSemverValidRange = (semverVersion) => import_semver.validRange(semverVer
 const parseCompilerVersion = (packagePath) => {
 	const opamVersion = path$1.basename(packagePath).replace("ocaml-base-compiler.", "");
 	const parsed = import_semver.parse(opamVersion.replace("~", "-"), { loose: true });
-	if (parsed === null) return;
+	if (parsed === null) return null;
 	const minor = parsed.major < 5 && parsed.minor < 10 ? `0${parsed.minor}` : parsed.minor;
 	const prerelease = parsed.prerelease.length > 0 ? `-${parsed.prerelease.join(".")}` : "";
 	return [`${parsed.major}.${minor}.${parsed.patch}${prerelease}`, opamVersion];
@@ -7376,7 +7429,7 @@ const retrieveCompilerVersions = async (octokit, repo) => {
 		repo
 	});
 	if (!Array.isArray(packages)) return /* @__PURE__ */ new Map();
-	return new Map(packages.values().map(({ path: packagePath }) => parseCompilerVersion(packagePath)).filter((entry) => entry !== void 0));
+	return new Map(packages.values().map(({ path: packagePath }) => parseCompilerVersion(packagePath)).filter((entry) => entry !== null));
 };
 const matchVersion = (versions, semverVersion) => {
 	const semverVersions = versions.keys().toArray();
@@ -7405,6 +7458,13 @@ const resolveVersion = async (octokit, semverVersion) => {
 	if (archivedMatch !== null) return archivedMatch;
 	throw new Error(`Could not find any OCaml compiler version matching '${semverVersion}' in the opam-repository or opam-repository-archive. Please check if you specified a valid version number or version range.`);
 };
+/**
+* Resolves the ocaml-compiler input to an opam compiler package name.
+*
+* @param octokit - GitHub client used to read opam-repository.
+* @param ocamlCompiler - Version, version range, or explicit compiler package.
+* @returns An opam package name such as ocaml-base-compiler.5.5.0.
+*/
 const resolveCompiler = async (octokit, ocamlCompiler) => {
 	const semverInput = ocamlCompiler.replace("~", "-");
 	if (isSemverValidRange(semverInput)) return `ocaml-base-compiler.${await resolveVersion(octokit, semverInput)}`;
@@ -7413,7 +7473,14 @@ const resolveCompiler = async (octokit, ocamlCompiler) => {
 
 // src/installer.ts
 const OPAM_SOLVER_TIMEOUT = 600;
-const pathExists = async (filePath) => await promises$1.access(filePath).then(() => true, () => false);
+const pathExists = async (filePath) => {
+	try {
+		await promises$1.access(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+};
 const planOpamSetup = ({ cacheRestored, rootInitialized, switchInitialized }) => {
 	if (cacheRestored) return {
 		createSwitch: false,
@@ -7441,7 +7508,13 @@ const syncRepositories = async (sync, repositories) => {
 		default: throw new Error(`Unhandled repository sync: ${String(sync)}`);
 	}
 };
-const installer = async (inputs) => {
+/**
+* Sets up opam and the requested compiler, and restores caches when they are enabled.
+*
+* @param inputs - Action inputs that select the compiler, repositories, and caches.
+* @param actionsCache - Cache client. Production uses the GitHub Actions cache.
+*/
+const installer = async (inputs, actionsCache = cache_exports) => {
 	const octokit = createOctokit(inputs.githubToken);
 	const [opamRelease, ocamlCompiler] = await Promise.all([findLatestOpamRelease(octokit, inputs.allowPrereleaseOpam), resolveCompiler(octokit, inputs.ocamlCompiler)]);
 	if (isDebug()) exportVariable("OPAMVERBOSE", 1);
@@ -7479,7 +7552,7 @@ const installer = async (inputs) => {
 			]);
 		});
 	}
-	const cacheKey = inputs.cache ? await restoreOpamCache(inputs, opamRelease.version, ocamlCompiler) : null;
+	const cacheKey = inputs.cache ? await restoreOpamCache(inputs, opamRelease.version, ocamlCompiler, actionsCache) : null;
 	const [rootInitialized, switchInitialized] = await Promise.all([pathExists(path$1.join(OPAM_ROOT, "config")), pathExists(path$1.join(GITHUB_WORKSPACE, "_opam", ".opam-switch", "switch-config"))]);
 	const plan = planOpamSetup({
 		cacheRestored: cacheKey !== null,
@@ -7495,10 +7568,10 @@ const installer = async (inputs) => {
 	await syncRepositories(plan.repositories, inputs.opamRepositoriesLowestPriorityFirst);
 	if (plan.createSwitch) {
 		await installOcaml(ocamlCompiler, inputs.windowsCompiler);
-		if (inputs.cache) await saveOpamCache(inputs, opamRelease.version, ocamlCompiler);
+		if (inputs.cache) await saveOpamCache(inputs, opamRelease.version, ocamlCompiler, actionsCache);
 	}
 	if (inputs.duneCache) {
-		await restoreDuneCache(inputs.cachePrefix, ocamlCompiler);
+		await restoreDuneCache(inputs.cachePrefix, ocamlCompiler, actionsCache);
 		await installDune();
 		exportVariable("DUNE_CACHE_ROOT", DUNE_CACHE_ROOT);
 	}

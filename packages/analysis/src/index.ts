@@ -15,6 +15,7 @@ const run = async () => {
     if (error instanceof Error) {
       core.error(error.message);
     }
+
     process.exit(1);
   }
 };

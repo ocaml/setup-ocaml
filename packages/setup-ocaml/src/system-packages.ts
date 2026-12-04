@@ -16,25 +16,27 @@ const retrieveInstallableAptPackages = async (packages: string[]) => {
     "--no-all-versions",
     ...packages,
   ]);
+
   const installablePackages = new Set(
     output.stdout
       .split("\n")
       .filter((line) => line.startsWith("Package: "))
       .map((line) => line.slice("Package: ".length))
   );
+
   return packages.filter((packageName) => installablePackages.has(packageName));
 };
 
 const skipPackageManagement = async () => {
-  // Skip package management if running in a self-hosted environment or in a
-  // github-hosted Docker container.
   let isContainerRunner = false;
+
   try {
     await fs.access("/.dockerenv", fs.constants.R_OK);
     isContainerRunner = true;
   } catch {
     isContainerRunner = false;
   }
+
   return RUNNER_ENVIRONMENT === "self-hosted" || isContainerRunner;
 };
 
@@ -48,6 +50,7 @@ const disableManDbAutoUpdate = async () => {
       core.info(error.message);
     }
   }
+
   try {
     await exec("sudo", ["dpkg-reconfigure", "man-db"]);
   } catch (error) {
@@ -57,19 +60,27 @@ const disableManDbAutoUpdate = async () => {
   }
 };
 
+/**
+ * Installs system packages opam needs on Linux or macOS.
+ *
+ * @param platform - Host platform, excluding Windows.
+ */
 export const installUnixSystemPackages = async (platform: UnixPlatform) => {
   if (await skipPackageManagement()) {
     return;
   }
+
   switch (platform) {
     case "linux": {
       await disableManDbAutoUpdate();
+
       const optionalDependencies = await retrieveInstallableAptPackages([
         "darcs",
         "g++-multilib",
         "gcc-multilib",
         "mercurial",
       ]);
+
       await exec("sudo", [
         "apt-get",
         "--yes",
@@ -81,10 +92,12 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
       ]);
       break;
     }
+
     case "macos": {
       await exec("brew", ["install", "darcs", "mercurial"]);
       break;
     }
+
     default: {
       const unreachable: never = platform;
       throw new Error(`Unhandled platform: ${String(unreachable)}`);
@@ -92,17 +105,21 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
   }
 };
 
+/**
+ * Installs the MSYS2 packages a Windows opam root needs before init.
+ *
+ * @param windowsCompiler - Compiler toolchain that decides whether GCC is installed.
+ */
 export const installMsys2Packages = async (
   windowsCompiler: WindowsCompiler
 ) => {
-  // Install the same base packages that opam's --cygwin-internal-install
-  // provides for Cygwin (see opamInitDefaults.ml required_packages_for_cygwin).
-  // MSYS2 packages are installed to C:\msys64 which is outside the opam cache,
-  // so they must be pre-installed. MSVC builds use cl.exe instead of GCC.
+  // WARNING: These packages install under C:\msys64, which the Actions opam cache does not contain.
   const packages = ["make", "tar", "unzip", "rsync"];
+
   if (windowsCompiler === "mingw") {
     packages.push("mingw-w64-x86_64-gcc");
   }
+
   await exec(path.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
     "-S",
     "--noconfirm",
@@ -111,19 +128,27 @@ export const installMsys2Packages = async (
   ]);
 };
 
+/**
+ * Refreshes the system package index before retrying an installation.
+ *
+ * @param platform - Host platform, excluding Windows.
+ */
 export const updateUnixPackageIndexFiles = async (platform: UnixPlatform) => {
   if (await skipPackageManagement()) {
     return;
   }
+
   switch (platform) {
     case "linux": {
       await exec("sudo", ["apt-get", "update"]);
       break;
     }
+
     case "macos": {
       await exec("brew", ["update"]);
       break;
     }
+
     default: {
       const unreachable: never = platform;
       throw new Error(`Unhandled platform: ${String(unreachable)}`);

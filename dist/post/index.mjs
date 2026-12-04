@@ -1,5 +1,5 @@
 import * as process from "node:process";
-import { O as getInput, T as error, i as DUNE_CACHE_KEY_STATE, k as getState, r as trimDuneCache, s as saveDuneCache, t as createOctokit } from "../github-client.mjs";
+import { A as getState, E as error, i as DUNE_CACHE_KEY_STATE, k as getInput, r as trimDuneCache, s as saveDuneCache, t as createOctokit } from "../github-client.mjs";
 
 // src/post.ts
 const run = async () => {

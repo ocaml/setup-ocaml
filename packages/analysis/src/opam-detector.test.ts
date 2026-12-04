@@ -26,7 +26,9 @@ describe(createBuildTarget, () => {
         },
       ],
     });
+
     const buildTarget = createBuildTarget(output, "example.opam");
+
     const lines = [
       ...buildTarget
         .directDependencies()
@@ -35,6 +37,7 @@ describe(createBuildTarget, () => {
         .indirectDependencies()
         .map(({ packageURL }) => `indirect  ${packageURL.toString()}`),
     ];
+
     expect(lines.join("\n")).toMatchInlineSnapshot(`
     direct    pkg:opam/conf-g%2B%2B@1.0
     direct    pkg:opam/ocaml@5.5.0

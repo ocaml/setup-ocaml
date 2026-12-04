@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import path from "node:path";
 import * as process from "node:process";
 
+import type { DownloadOptions } from "@actions/cache";
 import {
   afterEach,
   beforeEach,
@@ -16,35 +17,45 @@ import { readInputs } from "../src/inputs.js";
 import { installer } from "../src/installer.js";
 import { githubRequests, runnerRoot, setInputs } from "./runner.js";
 
-const recorded = vi.hoisted(() => ({
-  cacheEntries: new Set<string>(),
-  transcript: [] as string[],
-}));
+const cacheEntries = new Set<string>();
+const transcript: string[] = [];
+let flushStdout = () => {};
 
-vi.mock(import("@actions/cache"), () => ({
+const recordingCache = {
   isFeatureAvailable: () => true,
-  // oxlint-disable-next-line require-await -- mirrors the asynchronous @actions/cache API
-  restoreCache: async (paths, key, restoreKeys = [], options = {}) => {
+  // oxlint-disable-next-line require-await -- the Actions cache API returns a promise and this client only records
+  restoreCache: async (
+    paths: string[],
+    key: string,
+    restoreKeys: string[] = [],
+    options: DownloadOptions = {}
+  ) => {
+    flushStdout();
+
     const hit = [key, ...restoreKeys].find((candidate) =>
-      [...recorded.cacheEntries].some((entry) => entry.startsWith(candidate))
+      [...cacheEntries].some((entry) => entry.startsWith(candidate))
     );
+
     const mode = options.lookupOnly === true ? "look up" : "restore";
-    recorded.transcript.push(
+    transcript.push(
       `cache ${mode} ${key}: ${hit === undefined ? "miss" : "hit"}`,
       ...paths.map((cachePath) => `  ${cachePath}`)
     );
+
     return hit;
   },
-  // oxlint-disable-next-line require-await -- mirrors the asynchronous @actions/cache API
-  saveCache: async (paths, key) => {
-    recorded.cacheEntries.add(key);
-    recorded.transcript.push(
+  // oxlint-disable-next-line require-await -- the Actions cache API returns a promise and this client only records
+  saveCache: async (paths: string[], key: string) => {
+    flushStdout();
+    cacheEntries.add(key);
+    transcript.push(
       `cache save ${key}`,
       ...paths.map((cachePath) => `  ${cachePath}`)
     );
+
     return 1;
   },
-}));
+};
 
 const workspace = path.join(runnerRoot, "workspace");
 const home = path.join(runnerRoot, "home");
@@ -64,9 +75,11 @@ const resetRunner = () => {
   for (const entry of fs.readdirSync(runnerRoot)) {
     fs.rmSync(path.join(runnerRoot, entry), { force: true, recursive: true });
   }
+
   for (const directory of [home, workspace]) {
     fs.mkdirSync(directory, { recursive: true });
   }
+
   for (const file of [
     "github-env",
     "github-path",
@@ -75,6 +88,7 @@ const resetRunner = () => {
   ]) {
     fs.writeFileSync(path.join(runnerRoot, file), "");
   }
+
   for (const version of ["2.6.1", "2.7.0-alpha1"]) {
     const directory = path.join(toolCache, "opam", version, ARCHITECTURE);
     fs.mkdirSync(directory, { recursive: true });
@@ -95,21 +109,25 @@ const resetRunner = () => {
 const runAction = async (inputs: Record<string, string> = {}) => {
   setInputs(inputs);
   githubRequests.length = 0;
-  recorded.transcript.length = 0;
+  transcript.length = 0;
+
   try {
-    await installer(readInputs());
+    await installer(readInputs(), recordingCache);
   } catch (error) {
-    recorded.transcript.push(
+    flushStdout();
+    transcript.push(
       `error: ${error instanceof Error ? error.message : String(error)}`
     );
   }
-  return normalise(
-    [...githubRequests.toSorted(), ...recorded.transcript].join("\n")
-  );
+
+  flushStdout();
+
+  return normalise([...githubRequests.toSorted(), ...transcript].join("\n"));
 };
 
 const readCommandFile = (name: string) => {
   const text = fs.readFileSync(path.join(runnerRoot, name), "utf-8");
+
   return normalise(
     text
       .replaceAll(
@@ -142,31 +160,38 @@ const givenLocalSwitch = () => {
 describe("setup-ocaml action", () => {
   beforeEach(() => {
     savedEnvironment = { ...process.env };
-    recorded.cacheEntries.clear();
+    cacheEntries.clear();
+    transcript.length = 0;
     resetRunner();
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      for (const line of String(chunk).split("\n")) {
-        if (line.startsWith("[command]")) {
-          recorded.transcript.push(line.replace(/^\[command\]\S*\//u, ""));
-        } else if (
-          /^::(?:error|warning|notice)::|^::debug::(?:opam|dune) cache key/u.test(
-            line
-          )
-        ) {
-          recorded.transcript.push(line);
+    const stdoutWrite = vi.spyOn(process.stdout, "write");
+    flushStdout = () => {
+      for (const call of stdoutWrite.mock.calls) {
+        for (const line of String(call[0]).split("\n")) {
+          if (line.startsWith("[command]")) {
+            transcript.push(line.replace(/^\[command\]\S*\//u, ""));
+          } else if (
+            /^::(?:error|warning|notice)::|^::debug::(?:opam|dune) cache key/u.test(
+              line
+            )
+          ) {
+            transcript.push(line);
+          }
         }
       }
-      return true;
-    });
+
+      stdoutWrite.mockClear();
+    };
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+
     for (const name of Object.keys(process.env)) {
       if (!(name in savedEnvironment)) {
         Reflect.deleteProperty(process.env, name);
       }
     }
+
     Object.assign(process.env, savedEnvironment);
   });
 
@@ -227,6 +252,7 @@ describe("setup-ocaml action", () => {
   it("adds repositories from the lowest to the highest priority", async () => {
     const opamRepositories =
       "overlay: https://example.com/overlay\ndefault: https://opam.ocaml.org";
+
     await expect(
       runAction({ cache: "false", "opam-repositories": opamRepositories })
     ).resolves.toMatchInlineSnapshot(`
@@ -324,6 +350,7 @@ describe("setup-ocaml action", () => {
 
   it("resolves the ocaml-compiler input to a compiler package", async () => {
     const lines = [];
+
     for (const ocamlCompiler of [
       "4.08",
       "4.14.x",
@@ -334,20 +361,24 @@ describe("setup-ocaml action", () => {
       "ocaml-variants.5.5.0+options,ocaml-option-flambda",
       "6",
     ]) {
-      // oxlint-disable-next-line no-await-in-loop -- every run resets the one fake runner
+      // oxlint-disable-next-line no-await-in-loop -- the cases share one fake runner and must run one at a time
       const output = await runAction({
         cache: "false",
         "ocaml-compiler": ocamlCompiler,
       });
+
       const result =
         /(?<=--packages=)\S+/u.exec(output)?.[0] ??
         /(?<=^error: ).*$/mu.exec(output)?.[0] ??
         output;
+
       lines.push(ocamlCompiler, `  ${result}`);
+
       if (output.includes("opam-repository-archive")) {
         lines.push("  (looked up in opam-repository-archive)");
       }
     }
+
     expect(lines.join("\n")).toMatchInlineSnapshot(`
     4.08
       ocaml-base-compiler.4.08.1
@@ -405,6 +436,7 @@ describe("setup-ocaml action", () => {
     for (const name of ["foo.opam", "bar.opam"]) {
       fs.writeFileSync(path.join(workspace, name), "");
     }
+
     await expect(
       runAction({
         cache: "false",

@@ -8,22 +8,25 @@ import { findLatestOpamRelease } from "./opam.js";
 type Release = Awaited<
   ReturnType<Octokit["rest"]["repos"]["listReleases"]>
 >["data"][number];
+
 type ReleaseFixture = Pick<Release, "tag_name"> & {
   assets: Pick<Release["assets"][number], "name" | "browser_download_url">[];
 };
 
 const binarySuffix = `${ARCHITECTURE}-${PLATFORM}${PLATFORM === "windows" ? ".exe" : ""}`;
+
 const asset = (name: string) => ({
   browser_download_url: `https://example.com/${name}`,
   name,
 });
+
 const release = (
   version: string,
   assets = [
     asset(`opam-${version}-${binarySuffix}`),
     asset(`opam-${version}-${binarySuffix}.sig`),
   ]
-): ReleaseFixture => ({ assets, tag_name: version });
+) => ({ assets, tag_name: version }) satisfies ReleaseFixture;
 
 const client = (pages: ReleaseFixture[][]) =>
   github.getOctokit("token", {
@@ -34,14 +37,18 @@ const client = (pages: ReleaseFixture[][]) =>
         const url = new URL(input instanceof Request ? input.url : input);
         const page = Number(url.searchParams.get("page") ?? "1");
         const data = pages[page - 1];
+
         if (url.pathname !== "/repos/ocaml/opam/releases" || !data) {
           return Response.json({ message: "Not Found" }, { status: 404 });
         }
+
         const headers = new Headers();
+
         if (page < pages.length) {
           url.searchParams.set("page", String(page + 1));
           headers.set("link", `<${url.href}>; rel="next"`);
         }
+
         return Response.json(data, { headers });
       },
     },
