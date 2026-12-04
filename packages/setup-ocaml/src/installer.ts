@@ -33,11 +33,14 @@ import { resolveCompiler } from "./version.js";
 // 10 minutes — the 0install solver can be slow on large dependency trees.
 const OPAM_SOLVER_TIMEOUT = 600;
 
-const pathExists = async (filePath: string) =>
-  await fs.access(filePath).then(
-    () => true,
-    () => false
-  );
+const pathExists = async (filePath: string) => {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 interface OpamState {
   readonly cacheRestored: boolean;

@@ -1,16 +1,23 @@
-import { A as group, B as __commonJSMin, C as addPath, D as getBooleanInput, E as exportVariable, F as getExecOutput, H as __toESM, I as cp, L as mkdirP, M as isDebug, N as notice, O as getInput, P as exec, R as rmRF, S as string, T as error, V as __require, _ as MSYS2_ROOT, a as restoreDuneCache, b as RUNNER_ENVIRONMENT, c as saveOpamCache, d as create, f as ARCHITECTURE, g as GITHUB_WORKSPACE, h as DUNE_CACHE_ROOT, j as info, l as toMsysPath, m as CYGWIN_ROOT_BIN, n as installDune, o as restoreOpamCache, p as CYGWIN_BASH_ENV, t as createOctokit, u as require_semver, v as OPAM_ROOT, w as debug, x as record, y as PLATFORM, z as HttpClient } from "./github-client.mjs";
-import * as process$2 from "node:process";
-import * as os$3 from "os";
+import * as process$1 from "node:process";
+import * as os$1 from "os";
 import * as crypto from "crypto";
-import * as fs$2 from "fs";
-import * as path$1 from "path";
-import { ok } from "assert";
-import * as util from "util";
-import * as os$2 from "node:os";
-import path from "node:path";
+import * as fs$1 from "fs";
+import * as path from "path";
 import { promises as promises$1 } from "node:fs";
+import * as util from "util";
+import * as os from "node:os";
+import path$1 from "node:path";
+import { A as group, B as __commonJSMin, C as addPath, D as getBooleanInput, E as exportVariable, F as getExecOutput, H as __toESM, I as cp, L as mkdirP, M as isDebug, N as notice, O as getInput, P as exec, R as rmRF, S as string, T as error, _ as MSYS2_ROOT, a as restoreDuneCache, b as RUNNER_ENVIRONMENT, c as saveOpamCache, d as create, f as ARCHITECTURE, g as GITHUB_WORKSPACE, h as DUNE_CACHE_ROOT, j as info, l as toMsysPath, m as CYGWIN_ROOT_BIN, n as installDune, o as restoreOpamCache, p as CYGWIN_BASH_ENV, t as createOctokit, u as require_semver, v as OPAM_ROOT, w as debug, x as record, y as PLATFORM, z as HttpClient } from "./github-client.mjs";
+import { ok } from "assert";
 import * as stream from "stream";
-import * as fs$1 from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import { createRequire as __createRequire } from "node:module";
+
+function __require() {
+	const require = __createRequire(import.meta.url);
+	__require = () => require;
+	return require;
+}
 
 // node_modules/yaml/dist/nodes/identity.js
 var require_identity = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -1475,7 +1482,7 @@ var require_stringifyPair = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/log.js
 var require_log = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
@@ -2231,7 +2238,7 @@ var require_schema$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/schema/yaml-1.1/binary.js
 var require_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_buffer = __require("buffer");
+	var node_buffer = (/* @__PURE__ */ __require())("buffer");
 	var Scalar = require_Scalar();
 	var stringifyString = require_stringifyString();
 	const binary = {
@@ -4412,7 +4419,7 @@ var require_compose_doc = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/compose/composer.js
 var require_composer = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -5678,7 +5685,7 @@ var require_line_counter = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/parse/parser.js
 var require_parser = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	var cst = require_cst();
 	var lexer = require_lexer();
 	function includesToken(list, type) {
@@ -6873,8 +6880,8 @@ const userAgent = "actions/tool-cache";
 */
 function downloadTool(url, dest, auth, headers) {
 	return __awaiter(this, void 0, void 0, function* () {
-		dest = dest || path$1.join(_getTempDirectory(), crypto.randomUUID());
-		yield mkdirP(path$1.dirname(dest));
+		dest = dest || path.join(_getTempDirectory(), crypto.randomUUID());
+		yield mkdirP(path.dirname(dest));
 		debug(`Downloading ${url}`);
 		debug(`Destination ${dest}`);
 		const maxAttempts = 3;
@@ -6892,7 +6899,7 @@ function downloadTool(url, dest, auth, headers) {
 }
 function downloadToolAttempt(url, dest, auth, headers) {
 	return __awaiter(this, void 0, void 0, function* () {
-		if (fs$2.existsSync(dest)) throw new Error(`Destination file path ${dest} already exists`);
+		if (fs$1.existsSync(dest)) throw new Error(`Destination file path ${dest} already exists`);
 		const http = new HttpClient(userAgent, [], { allowRetries: false });
 		if (auth) {
 			debug("set auth");
@@ -6909,7 +6916,7 @@ function downloadToolAttempt(url, dest, auth, headers) {
 		const readStream = _getGlobal("TEST_DOWNLOAD_TOOL_RESPONSE_MESSAGE_FACTORY", () => response.message)();
 		let succeeded = false;
 		try {
-			yield pipeline(readStream, fs$2.createWriteStream(dest));
+			yield pipeline(readStream, fs$1.createWriteStream(dest));
 			debug("download complete");
 			succeeded = true;
 			return dest;
@@ -6938,12 +6945,12 @@ function downloadToolAttempt(url, dest, auth, headers) {
 function cacheFile(sourceFile, targetFile, tool, version, arch) {
 	return __awaiter(this, void 0, void 0, function* () {
 		version = import_semver.clean(version) || version;
-		arch = arch || os$3.arch();
+		arch = arch || os$1.arch();
 		debug(`Caching tool ${tool} ${version} ${arch}`);
 		debug(`source file: ${sourceFile}`);
-		if (!fs$2.statSync(sourceFile).isFile()) throw new Error("sourceFile is not a file");
+		if (!fs$1.statSync(sourceFile).isFile()) throw new Error("sourceFile is not a file");
 		const destFolder = yield _createToolPath(tool, version, arch);
-		const destPath = path$1.join(destFolder, targetFile);
+		const destPath = path.join(destFolder, targetFile);
 		debug(`destination file ${destPath}`);
 		yield cp(sourceFile, destPath);
 		_completeToolPath(tool, version, arch);
@@ -6960,14 +6967,14 @@ function cacheFile(sourceFile, targetFile, tool, version, arch) {
 function find(toolName, versionSpec, arch) {
 	if (!toolName) throw new Error("toolName parameter is required");
 	if (!versionSpec) throw new Error("versionSpec parameter is required");
-	arch = arch || os$3.arch();
+	arch = arch || os$1.arch();
 	if (!isExplicitVersion(versionSpec)) versionSpec = evaluateVersions(findAllVersions(toolName, arch), versionSpec);
 	let toolPath = "";
 	if (versionSpec) {
 		versionSpec = import_semver.clean(versionSpec) || "";
-		const cachePath = path$1.join(_getCacheDirectory(), toolName, versionSpec, arch);
+		const cachePath = path.join(_getCacheDirectory(), toolName, versionSpec, arch);
 		debug(`checking cache: ${cachePath}`);
-		if (fs$2.existsSync(cachePath) && fs$2.existsSync(`${cachePath}.complete`)) {
+		if (fs$1.existsSync(cachePath) && fs$1.existsSync(`${cachePath}.complete`)) {
 			debug(`Found tool in cache ${toolName} ${versionSpec} ${arch}`);
 			toolPath = cachePath;
 		} else debug("not found");
@@ -6982,20 +6989,20 @@ function find(toolName, versionSpec, arch) {
 */
 function findAllVersions(toolName, arch) {
 	const versions = [];
-	arch = arch || os$3.arch();
-	const toolPath = path$1.join(_getCacheDirectory(), toolName);
-	if (fs$2.existsSync(toolPath)) {
-		const children = fs$2.readdirSync(toolPath);
+	arch = arch || os$1.arch();
+	const toolPath = path.join(_getCacheDirectory(), toolName);
+	if (fs$1.existsSync(toolPath)) {
+		const children = fs$1.readdirSync(toolPath);
 		for (const child of children) if (isExplicitVersion(child)) {
-			const fullPath = path$1.join(toolPath, child, arch || "");
-			if (fs$2.existsSync(fullPath) && fs$2.existsSync(`${fullPath}.complete`)) versions.push(child);
+			const fullPath = path.join(toolPath, child, arch || "");
+			if (fs$1.existsSync(fullPath) && fs$1.existsSync(`${fullPath}.complete`)) versions.push(child);
 		}
 	}
 	return versions;
 }
 function _createToolPath(tool, version, arch) {
 	return __awaiter(this, void 0, void 0, function* () {
-		const folderPath = path$1.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "");
+		const folderPath = path.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "");
 		debug(`destination ${folderPath}`);
 		const markerPath = `${folderPath}.complete`;
 		yield rmRF(folderPath);
@@ -7005,8 +7012,8 @@ function _createToolPath(tool, version, arch) {
 	});
 }
 function _completeToolPath(tool, version, arch) {
-	const markerPath = `${path$1.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "")}.complete`;
-	fs$2.writeFileSync(markerPath, "");
+	const markerPath = `${path.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "")}.complete`;
+	fs$1.writeFileSync(markerPath, "");
 	debug("finished caching tool");
 }
 /**
@@ -7082,7 +7089,7 @@ const retrieveInstallableAptPackages = async (packages) => {
 const skipPackageManagement = async () => {
 	let isContainerRunner = false;
 	try {
-		await fs$1.access("/.dockerenv", fs$1.constants.R_OK);
+		await fs.access("/.dockerenv", fs.constants.R_OK);
 		isContainerRunner = true;
 	} catch {
 		isContainerRunner = false;
@@ -7141,7 +7148,7 @@ const installMsys2Packages = async (windowsCompiler) => {
 		"rsync"
 	];
 	if (windowsCompiler === "mingw") packages.push("mingw-w64-x86_64-gcc");
-	await exec(path.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
+	await exec(path$1.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
 		"-S",
 		"--noconfirm",
 		"--needed",
@@ -7168,8 +7175,8 @@ const OPAM_DEV_PUBLIC_KEY_URL = "https://opam.ocaml.org/opam-dev-pubkey.pgp";
 const OPAM_DEV_PUBLIC_KEY_FINGERPRINT = "92C526AE50DF39470EB2911BED4CF1CA67CBAA92";
 const toGpgPath = (filePath) => PLATFORM === "windows" ? toMsysPath(filePath) : filePath;
 const verifyOpamSignature = async (binaryPath, signaturePath, publicKeyPath) => {
-	const gpgHome = await promises$1.mkdtemp(path.join(os$2.tmpdir(), "setup-ocaml-gpg-"));
-	const gpg = PLATFORM === "windows" ? path.join(MSYS2_ROOT, "usr", "bin", "gpg.exe") : "gpg";
+	const gpgHome = await promises$1.mkdtemp(path$1.join(os.tmpdir(), "setup-ocaml-gpg-"));
+	const gpg = PLATFORM === "windows" ? path$1.join(MSYS2_ROOT, "usr", "bin", "gpg.exe") : "gpg";
 	try {
 		await exec(gpg, [
 			"--batch",
@@ -7238,7 +7245,7 @@ const acquireOpam = async ({ version, browserDownloadUrl, signatureBrowserDownlo
 			await verifyOpamSignature(downloadedPath, signaturePath, publicKeyPath);
 			const newlyCachedPath = await cacheFile(downloadedPath, opam, "opam", version, ARCHITECTURE);
 			info(`Successfully cached opam to ${newlyCachedPath}`);
-			await promises$1.chmod(path.join(newlyCachedPath, opam), EXECUTABLE_PERMISSION);
+			await promises$1.chmod(path$1.join(newlyCachedPath, opam), EXECUTABLE_PERMISSION);
 			addPath(newlyCachedPath);
 			info("Added opam to the path");
 		} else {
@@ -7294,8 +7301,8 @@ const pin = async (fpaths) => {
 	if (fpaths.length === 0) return;
 	await group("Pinning local packages", async () => {
 		for (const fpath of fpaths) {
-			const fname = path.basename(fpath, ".opam");
-			const dname = path.dirname(fpath);
+			const fname = path$1.basename(fpath, ".opam");
+			const dname = path$1.dirname(fpath);
 			await exec("opam", [
 				"pin",
 				"--no-action",
@@ -7355,7 +7362,7 @@ const update = async () => {
 // src/version.ts
 const isSemverValidRange = (semverVersion) => import_semver.validRange(semverVersion, { loose: true }) !== null;
 const parseCompilerVersion = (packagePath) => {
-	const opamVersion = path.basename(packagePath).replace("ocaml-base-compiler.", "");
+	const opamVersion = path$1.basename(packagePath).replace("ocaml-base-compiler.", "");
 	const parsed = import_semver.parse(opamVersion.replace("~", "-"), { loose: true });
 	if (parsed === null) return;
 	const minor = parsed.major < 5 && parsed.minor < 10 ? `0${parsed.minor}` : parsed.minor;
@@ -7440,7 +7447,7 @@ const installer = async (inputs) => {
 	if (isDebug()) exportVariable("OPAMVERBOSE", 1);
 	exportVariable("OPAMCOLOR", "always");
 	exportVariable("OPAMCONFIRMLEVEL", "unsafe-yes");
-	exportVariable("OPAMDOWNLOADJOBS", os$2.availableParallelism());
+	exportVariable("OPAMDOWNLOADJOBS", os.availableParallelism());
 	exportVariable("OPAMERRLOGLEN", 0);
 	exportVariable("OPAMEXTERNALSOLVER", "builtin-0install");
 	exportVariable("OPAMPRECISETRACKING", 1);
@@ -7449,7 +7456,7 @@ const installer = async (inputs) => {
 	exportVariable("OPAMSOLVERTIMEOUT", OPAM_SOLVER_TIMEOUT);
 	exportVariable("OPAMYES", 1);
 	if (PLATFORM === "windows") {
-		exportVariable("HOME", process$2.env.USERPROFILE);
+		exportVariable("HOME", process$1.env.USERPROFILE);
 		exportVariable("MSYS", "winsymlinks:native");
 		if (inputs.windowsEnvironment === "cygwin") exportVariable("CYGWIN", "winsymlinks:native");
 		await group("Configuring Windows symlink settings", async () => {
@@ -7473,7 +7480,7 @@ const installer = async (inputs) => {
 		});
 	}
 	const cacheKey = inputs.cache ? await restoreOpamCache(inputs, opamRelease.version, ocamlCompiler) : null;
-	const [rootInitialized, switchInitialized] = await Promise.all([pathExists(path.join(OPAM_ROOT, "config")), pathExists(path.join(GITHUB_WORKSPACE, "_opam", ".opam-switch", "switch-config"))]);
+	const [rootInitialized, switchInitialized] = await Promise.all([pathExists(path$1.join(OPAM_ROOT, "config")), pathExists(path$1.join(GITHUB_WORKSPACE, "_opam", ".opam-switch", "switch-config"))]);
 	const plan = planOpamSetup({
 		cacheRestored: cacheKey !== null,
 		rootInitialized,
@@ -7508,10 +7515,10 @@ const run = async () => {
 	try {
 		const inputs = readInputs();
 		await installer(inputs);
-		process$2.exit(0);
+		process$1.exit(0);
 	} catch (error$1) {
 		if (error$1 instanceof Error) error(error$1.message);
-		process$2.exit(1);
+		process$1.exit(1);
 	}
 };
 run();
