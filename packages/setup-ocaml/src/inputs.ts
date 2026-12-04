@@ -2,40 +2,64 @@ import * as core from "@actions/core";
 import * as yaml from "yaml";
 import { z } from "zod";
 
-import { PLATFORM } from "./constants.js";
+import * as environment from "./environment.js";
 
-const OpamRepositories = z.record(z.string(), z.string());
-
-const SANDBOXING_SUPPORTED = PLATFORM !== "windows";
+const repositoriesSchema = z.record(z.string(), z.string());
+const windowsEnvSchema = z.enum(["cygwin", "msys2"]);
+const windowsCompilerSchema = z.enum(["mingw", "msvc"]);
 
 /** One opam repository name and its URL. */
-export type OpamRepository = readonly [name: string, url: string];
+export type Repository = readonly [name: string, url: string];
 
-/** Windows environment used to run the opam shell. */
-export type WindowsEnvironment = "cygwin" | "msys2";
+/** Non-empty list of opam repositories ordered from lowest to highest priority. */
+export type Repositories = readonly [Repository, ...Repository[]];
+
+type WindowsEnv = z.infer<typeof windowsEnvSchema>;
 
 /** Windows C toolchain selected for the OCaml compiler. */
-export type WindowsCompiler = "mingw" | "msvc";
+export type WindowsCompiler = z.infer<typeof windowsCompilerSchema>;
+
+type Cache =
+  | { readonly kind: "disabled" }
+  | {
+      readonly dune: boolean;
+      readonly kind: "enabled";
+      readonly prefix: string;
+    };
+
+type Pin =
+  | { readonly kind: "disabled" }
+  | {
+      readonly kind: "enabled";
+      readonly localPackages: string;
+    };
 
 /** Values read from the setup-ocaml action inputs. */
-export interface Inputs {
-  readonly ocamlCompiler: string;
-  readonly opamRepositoriesLowestPriorityFirst: readonly OpamRepository[];
-  readonly opamPin: boolean;
-  readonly opamLocalPackages: string;
-  readonly opamDisableSandboxing: boolean;
-  readonly cache: boolean;
-  readonly duneCache: boolean;
-  readonly cachePrefix: string;
-  readonly windowsEnvironment: WindowsEnvironment;
-  readonly windowsCompiler: WindowsCompiler;
+export interface T {
   readonly allowPrereleaseOpam: boolean;
+  readonly cache: Cache;
   readonly githubToken: string;
+  readonly ocamlCompiler: string;
+  readonly opamDisableSandboxing: boolean;
+  readonly opamPin: Pin;
+  readonly opamRepositories: Repositories;
+  readonly windowsCompiler: WindowsCompiler;
+  readonly windowsEnv: WindowsEnv;
 }
 
-const parseOpamRepositories = (input: string) => {
-  const parsed = OpamRepositories.safeParse(
-    yaml.parse(input, { schema: "failsafe" })
+/** Combined host environment and platform-specific action configuration. */
+export type Target =
+  | (Extract<environment.T, { readonly platform: environment.UnixPlatform }> & {
+      readonly disableSandboxing: boolean;
+    })
+  | (Extract<environment.T, { readonly platform: "windows" }> & {
+      readonly windowsCompiler: WindowsCompiler;
+      readonly windowsEnv: WindowsEnv;
+    });
+
+const repositoriesOfYamlExn = (raw: string) => {
+  const parsed = repositoriesSchema.safeParse(
+    yaml.parse(raw, { schema: "failsafe" })
   );
 
   if (!parsed.success) {
@@ -47,68 +71,73 @@ const parseOpamRepositories = (input: string) => {
     );
   }
 
-  const entries = Object.entries(parsed.data);
+  const [lowest, ...rest] = Object.entries(parsed.data).toReversed();
 
-  if (entries.length === 0) {
+  if (lowest === undefined) {
     throw new Error("opam-repositories input must not be empty");
   }
 
-  return entries.toReversed();
+  return [lowest, ...rest] as const satisfies Repositories;
 };
 
-const parseWindowsEnvironment = (input: string) => {
-  const value = input.toLowerCase();
+const enumOfStringExn = <const V extends string>(
+  schema: z.ZodEnum<Record<V, V>>,
+  { name, raw }: { readonly name: string; readonly raw: string }
+) => {
+  const value = raw.toLowerCase();
+  const parsed = schema.safeParse(value);
 
-  if (value !== "cygwin" && value !== "msys2") {
+  if (!parsed.success) {
     throw new Error(
-      `Invalid windows-environment value '${value}'. Supported values: cygwin, msys2`
+      `Invalid ${name} value '${value}'. Supported values: ${schema.options.join(", ")}`
     );
   }
 
-  return value;
-};
-
-const parseWindowsCompiler = (input: string) => {
-  const value = input.toLowerCase();
-
-  if (value !== "mingw" && value !== "msvc") {
-    throw new Error(
-      `Invalid windows-compiler value '${value}'. Supported values: mingw, msvc`
-    );
-  }
-
-  return value;
+  return parsed.data;
 };
 
 /**
- * Reads the setup-ocaml action inputs from the environment.
+ * Reads and validates the setup-ocaml action inputs from the environment.
  *
+ * @param platform - Target host platform used to decide whether sandboxing applies.
  * @returns The parsed action inputs.
  */
-export const readInputs = () => {
+export const ofEnvExn = (
+  platform: environment.Platform = environment.current().platform
+) => {
   const ocamlCompiler = core.getInput("ocaml-compiler", { required: true });
 
-  const opamRepositoriesLowestPriorityFirst = parseOpamRepositories(
+  const opamRepositories = repositoriesOfYamlExn(
     core.getInput("opam-repositories")
   );
 
-  const opamPin = core.getBooleanInput("opam-pin");
-  const opamLocalPackages = core.getInput("opam-local-packages");
+  const opamPin: Pin = core.getBooleanInput("opam-pin")
+    ? {
+        kind: "enabled",
+        localPackages: core.getInput("opam-local-packages"),
+      }
+    : { kind: "disabled" };
 
   const opamDisableSandboxing =
-    SANDBOXING_SUPPORTED && core.getBooleanInput("opam-disable-sandboxing");
+    platform !== "windows" && core.getBooleanInput("opam-disable-sandboxing");
 
-  const cache = core.getBooleanInput("cache");
-  const duneCache = cache && core.getBooleanInput("dune-cache");
-  const cachePrefix = core.getInput("cache-prefix");
+  const cache: Cache = core.getBooleanInput("cache")
+    ? {
+        dune: core.getBooleanInput("dune-cache"),
+        kind: "enabled",
+        prefix: core.getInput("cache-prefix"),
+      }
+    : { kind: "disabled" };
 
-  const windowsEnvironment = parseWindowsEnvironment(
-    core.getInput("windows-environment")
-  );
+  const windowsEnv = enumOfStringExn(windowsEnvSchema, {
+    name: "windows-environment",
+    raw: core.getInput("windows-environment"),
+  });
 
-  const windowsCompiler = parseWindowsCompiler(
-    core.getInput("windows-compiler")
-  );
+  const windowsCompiler = enumOfStringExn(windowsCompilerSchema, {
+    name: "windows-compiler",
+    raw: core.getInput("windows-compiler"),
+  });
 
   const allowPrereleaseOpam = core.getBooleanInput("allow-prerelease-opam");
   const githubToken = core.getInput("github-token");
@@ -116,15 +145,44 @@ export const readInputs = () => {
   return {
     allowPrereleaseOpam,
     cache,
-    cachePrefix,
-    duneCache,
     githubToken,
     ocamlCompiler,
     opamDisableSandboxing,
-    opamLocalPackages,
     opamPin,
-    opamRepositoriesLowestPriorityFirst,
+    opamRepositories,
     windowsCompiler,
-    windowsEnvironment,
-  } satisfies Inputs;
+    windowsEnv,
+  } satisfies T;
+};
+
+/**
+ * Combines the parsed inputs with the detected host environment into a setup target.
+ *
+ * @param t - Parsed action inputs.
+ * @param host - Detected host environment.
+ * @returns The platform-narrowed setup target.
+ */
+export const toTarget = (t: T, host: environment.T) => {
+  switch (host.platform) {
+    case "windows": {
+      return {
+        ...host,
+        windowsCompiler: t.windowsCompiler,
+        windowsEnv: t.windowsEnv,
+      } satisfies Target;
+    }
+
+    case "linux":
+    case "macos": {
+      return {
+        ...host,
+        disableSandboxing: t.opamDisableSandboxing,
+      } satisfies Target;
+    }
+
+    default: {
+      const unreachable: never = host;
+      throw new Error(`Unhandled platform: ${String(unreachable)}`);
+    }
+  }
 };

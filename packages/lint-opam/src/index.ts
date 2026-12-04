@@ -1,22 +1,35 @@
 import * as process from "node:process";
 
 import * as core from "@actions/core";
+import { exec } from "@actions/exec";
 
-import { opamDuneLint, opamLint } from "./lint.js";
-import { installOpamDuneLint, installOpamPackages } from "./opam.js";
+const installDependencies = async () => {
+  await core.group("Installing opam dependencies", async () => {
+    await exec("opam", [
+      "install",
+      "--deps-only",
+      "--with-doc",
+      "--with-test",
+      ".",
+    ]);
+  });
+};
+
+const installOpamDuneLint = async () => {
+  await core.group("Installing opam-dune-lint", async () => {
+    await exec("opam", ["install", "opam-dune-lint"]);
+  });
+};
 
 const run = async () => {
   try {
-    await installOpamPackages();
+    await installDependencies();
     await installOpamDuneLint();
-    await opamLint();
-    await opamDuneLint();
+    await exec("opam", ["lint"]);
+    await exec("opam", ["exec", "--", "opam-dune-lint"]);
     process.exit(0);
   } catch (error) {
-    if (error instanceof Error) {
-      core.error(error.message);
-    }
-
+    core.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 };

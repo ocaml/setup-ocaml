@@ -7,8 +7,8 @@ import { retry } from "@octokit/plugin-retry";
  * @param token - GitHub token sent with each API request.
  * @returns The Octokit client.
  */
-export const createOctokit = (token: string) =>
+export const create = (token: string) =>
   github.getOctokit(token, undefined, retry);
 
-/** Octokit client returned by createOctokit. */
-export type Octokit = ReturnType<typeof createOctokit>;
+/** Octokit client returned by create. */
+export type T = ReturnType<typeof create>;

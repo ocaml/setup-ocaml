@@ -6,7 +6,7 @@ import * as os from "node:os";
 import path from "node:path";
 import * as process from "node:process";
 
-import { vi } from "vite-plus/test";
+import { afterAll, vi } from "vite-plus/test";
 import * as yaml from "yaml";
 import { z } from "zod";
 
@@ -14,12 +14,12 @@ export const runnerRoot = fs.mkdtempSync(
   path.join(os.tmpdir(), "setup-ocaml-test-")
 );
 
-const ActionManifest = z.object({
+const actionManifestSchema = z.object({
   inputs: z.record(z.string(), z.object({ default: z.string().optional() })),
 });
 
 const actionInputDefaults = Object.entries(
-  ActionManifest.parse(
+  actionManifestSchema.parse(
     yaml.parse(
       fs.readFileSync(new URL("../../../action.yml", import.meta.url), "utf-8")
     )
@@ -55,6 +55,7 @@ const opamRelease = (version: string) => ({
     "arm64-linux",
     "x86_64-macos",
     "arm64-macos",
+    "x86_64-windows.exe",
   ].flatMap((suffix) => [
     asset(`opam-${version}-${suffix}`),
     asset(`opam-${version}-${suffix}.sig`),
@@ -111,6 +112,11 @@ githubServer.listen(0, "127.0.0.1");
 await once(githubServer, "listening");
 
 githubServer.unref();
+
+afterAll(() => {
+  githubServer.close();
+  fs.rmSync(runnerRoot, { force: true, recursive: true });
+});
 
 const isPipeAddress = (
   address: AddressInfo | string | null

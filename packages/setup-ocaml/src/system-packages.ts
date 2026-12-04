@@ -1,80 +1,68 @@
+import { Buffer } from "node:buffer";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
 import * as core from "@actions/core";
+import type { ExecOptions } from "@actions/exec";
 import { exec, getExecOutput } from "@actions/exec";
 
-import type { PLATFORM } from "./constants.js";
-import { MSYS2_ROOT, RUNNER_ENVIRONMENT } from "./constants.js";
-import type { WindowsCompiler } from "./inputs.js";
+import type * as environment from "./environment.js";
+import type * as inputs from "./inputs.js";
 
-type UnixPlatform = Exclude<typeof PLATFORM, "windows">;
-
-const retrieveInstallableAptPackages = async (packages: string[]) => {
-  const output = await getExecOutput("apt-cache", [
+const findInstallableApt = async (pkgs: readonly string[]) => {
+  const { stdout } = await getExecOutput("apt-cache", [
     "show",
     "--no-all-versions",
-    ...packages,
+    ...pkgs,
   ]);
 
-  const installablePackages = new Set(
-    output.stdout
+  const available = new Set(
+    stdout
       .split("\n")
       .filter((line) => line.startsWith("Package: "))
-      .map((line) => line.slice("Package: ".length))
+      .map((line) => line.slice("Package: ".length).trim())
   );
 
-  return packages.filter((packageName) => installablePackages.has(packageName));
+  return pkgs.filter((pkg) => available.has(pkg));
 };
 
-const skipPackageManagement = async () => {
-  let isContainerRunner = false;
-
+const isContainer = async () => {
   try {
     await fs.access("/.dockerenv", fs.constants.R_OK);
-    isContainerRunner = true;
-  } catch {
-    isContainerRunner = false;
-  }
 
-  return RUNNER_ENVIRONMENT === "self-hosted" || isContainerRunner;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const execBestEffort = async (
+  command: string,
+  args: string[],
+  options?: ExecOptions
+) => {
+  try {
+    await exec(command, args, options);
+  } catch (error) {
+    if (error instanceof Error) {
+      core.info(error.message);
+    }
+  }
 };
 
 const disableManDbAutoUpdate = async () => {
-  try {
-    await exec("sudo", ["debconf-communicate"], {
-      input: Buffer.from("set man-db/auto-update false"),
-    });
-  } catch (error) {
-    if (error instanceof Error) {
-      core.info(error.message);
-    }
-  }
-
-  try {
-    await exec("sudo", ["dpkg-reconfigure", "man-db"]);
-  } catch (error) {
-    if (error instanceof Error) {
-      core.info(error.message);
-    }
-  }
+  await execBestEffort("sudo", ["debconf-communicate"], {
+    input: Buffer.from("set man-db/auto-update false"),
+  });
+  await execBestEffort("sudo", ["dpkg-reconfigure", "man-db"]);
 };
 
-/**
- * Installs system packages opam needs on Linux or macOS.
- *
- * @param platform - Host platform, excluding Windows.
- */
-export const installUnixSystemPackages = async (platform: UnixPlatform) => {
-  if (await skipPackageManagement()) {
-    return;
-  }
-
+const installUnix = async (platform: environment.UnixPlatform) => {
   switch (platform) {
     case "linux": {
       await disableManDbAutoUpdate();
 
-      const optionalDependencies = await retrieveInstallableAptPackages([
+      const optional = await findInstallableApt([
         "darcs",
         "g++-multilib",
         "gcc-multilib",
@@ -88,7 +76,7 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
         "bubblewrap",
         "musl-tools",
         "rsync",
-        ...optionalDependencies,
+        ...optional,
       ]);
       break;
     }
@@ -105,39 +93,7 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
   }
 };
 
-/**
- * Installs the MSYS2 packages a Windows opam root needs before init.
- *
- * @param windowsCompiler - Compiler toolchain that decides whether GCC is installed.
- */
-export const installMsys2Packages = async (
-  windowsCompiler: WindowsCompiler
-) => {
-  // WARNING: These packages install under C:\msys64, which the Actions opam cache does not contain.
-  const packages = ["make", "tar", "unzip", "rsync"];
-
-  if (windowsCompiler === "mingw") {
-    packages.push("mingw-w64-x86_64-gcc");
-  }
-
-  await exec(path.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
-    "-S",
-    "--noconfirm",
-    "--needed",
-    ...packages,
-  ]);
-};
-
-/**
- * Refreshes the system package index before retrying an installation.
- *
- * @param platform - Host platform, excluding Windows.
- */
-export const updateUnixPackageIndexFiles = async (platform: UnixPlatform) => {
-  if (await skipPackageManagement()) {
-    return;
-  }
-
+const updateUnixIndex = async (platform: environment.UnixPlatform) => {
   switch (platform) {
     case "linux": {
       await exec("sudo", ["apt-get", "update"]);
@@ -151,6 +107,94 @@ export const updateUnixPackageIndexFiles = async (platform: UnixPlatform) => {
 
     default: {
       const unreachable: never = platform;
+      throw new Error(`Unhandled platform: ${String(unreachable)}`);
+    }
+  }
+};
+
+const msys2PackagesOfCompiler = (compiler: inputs.WindowsCompiler) => {
+  const base = ["make", "tar", "unzip", "rsync"] as const;
+
+  switch (compiler) {
+    case "mingw": {
+      return [...base, "mingw-w64-x86_64-gcc"] as const;
+    }
+
+    case "msvc": {
+      return base;
+    }
+
+    default: {
+      const unreachable: never = compiler;
+      throw new Error(`Unhandled Windows compiler: ${String(unreachable)}`);
+    }
+  }
+};
+
+const installWindows = async (
+  target: Extract<inputs.Target, { readonly platform: "windows" }>
+) => {
+  switch (target.windowsEnv) {
+    case "msys2": {
+      await exec(
+        path.win32.join(target.msys2Root, "usr", "bin", "pacman.exe"),
+        [
+          "-S",
+          "--noconfirm",
+          "--needed",
+          ...msys2PackagesOfCompiler(target.windowsCompiler),
+        ]
+      );
+      break;
+    }
+
+    case "cygwin": {
+      break;
+    }
+
+    default: {
+      const unreachable: never = target.windowsEnv;
+      throw new Error(`Unhandled Windows environment: ${String(unreachable)}`);
+    }
+  }
+};
+
+/**
+ * Installs system packages required by opam for the target platform.
+ *
+ * @param target - Resolved host and platform setup target.
+ */
+export const install = async (target: inputs.Target) => {
+  switch (target.platform) {
+    case "windows": {
+      await installWindows(target);
+      break;
+    }
+
+    case "linux":
+    case "macos": {
+      if (target.runner === "self-hosted" || (await isContainer())) {
+        return;
+      }
+
+      try {
+        await installUnix(target.platform);
+      } catch (error) {
+        if (error instanceof Error) {
+          core.notice(
+            `System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`
+          );
+        }
+
+        await updateUnixIndex(target.platform);
+        await installUnix(target.platform);
+      }
+
+      break;
+    }
+
+    default: {
+      const unreachable: never = target;
       throw new Error(`Unhandled platform: ${String(unreachable)}`);
     }
   }

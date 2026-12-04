@@ -18,9 +18,15 @@ export default defineConfig({
       build: {
         command: "vp pack",
       },
+      test: {
+        command: "vp test",
+      },
       typecheck: {
         command: "tsc",
       },
     },
+  },
+  test: {
+    snapshotSerializers: ["../../vitest.snapshot-serializer.ts"],
   },
 });

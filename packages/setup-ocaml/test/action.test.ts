@@ -12,10 +12,13 @@ import {
   it,
 } from "vite-plus/test";
 
-import { ARCHITECTURE, PLATFORM } from "../src/constants.js";
-import { readInputs } from "../src/inputs.js";
-import { installer } from "../src/installer.js";
+import * as dune from "../src/dune.js";
+import * as environment from "../src/environment.js";
+import * as inputs from "../src/inputs.js";
+import * as installer from "../src/installer.js";
 import { githubRequests, runnerRoot, setInputs } from "./runner.js";
+
+const { arch, platform } = environment.current();
 
 const cacheEntries = new Set<string>();
 const transcript: string[] = [];
@@ -66,8 +69,8 @@ let savedEnvironment: NodeJS.ProcessEnv = {};
 const normalise = (text: string) =>
   text
     .replaceAll(runnerRoot, "<runner>")
-    .replaceAll(new RegExp(`\\b${PLATFORM}\\b`, "gu"), "<platform>")
-    .replaceAll(new RegExp(`\\b${ARCHITECTURE}\\b`, "gu"), "<arch>")
+    .replaceAll(new RegExp(`\\b${platform}\\b`, "gu"), "<platform>")
+    .replaceAll(new RegExp(`\\b${arch}\\b`, "gu"), "<arch>")
     .replaceAll(/\b[0-9a-f]{64}\b/gu, "<sha256>")
     .replaceAll(/(?<=opam cache key: <platform>,)[^,]+/gu, "<os-release>");
 
@@ -90,7 +93,7 @@ const resetRunner = () => {
   }
 
   for (const version of ["2.6.1", "2.7.0-alpha1"]) {
-    const directory = path.join(toolCache, "opam", version, ARCHITECTURE);
+    const directory = path.join(toolCache, "opam", version, arch);
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(`${directory}.complete`, "");
     fs.writeFileSync(
@@ -106,13 +109,13 @@ const resetRunner = () => {
   }
 };
 
-const runAction = async (inputs: Record<string, string> = {}) => {
-  setInputs(inputs);
+const runAction = async (overrides: Record<string, string> = {}) => {
+  setInputs(overrides);
   githubRequests.length = 0;
   transcript.length = 0;
 
   try {
-    await installer(readInputs(), recordingCache);
+    await installer.run(inputs.ofEnvExn(), { cacheClient: recordingCache });
   } catch (error) {
     flushStdout();
     transcript.push(
@@ -356,7 +359,9 @@ describe("setup-ocaml action", () => {
       "4.14.x",
       "5",
       "5.6",
+      "5.6.0~alpha1",
       "4.02",
+      "~4.02.2",
       "3.12",
       "ocaml-variants.5.5.0+options,ocaml-option-flambda",
       "6",
@@ -388,7 +393,12 @@ describe("setup-ocaml action", () => {
       ocaml-base-compiler.5.5.0
     5.6
       ocaml-base-compiler.5.6.0~alpha1
+    5.6.0~alpha1
+      ocaml-base-compiler.5.6.0~alpha1
     4.02
+      ocaml-base-compiler.4.02.3
+      (looked up in opam-repository-archive)
+    ~4.02.2
       ocaml-base-compiler.4.02.3
       (looked up in opam-repository-archive)
     3.12
@@ -451,5 +461,53 @@ describe("setup-ocaml action", () => {
     opam pin --no-action add foo.dev .
     opam config report
   `);
+  });
+
+  it("skips pinning local packages when opam-pin is false", async () => {
+    fs.writeFileSync(path.join(workspace, "foo.opam"), "");
+
+    await expect(
+      runAction({
+        cache: "false",
+        "opam-local-packages": path.join(workspace, "*.opam"),
+        "opam-pin": "false",
+      })
+    ).resolves.toMatchInlineSnapshot(`
+    GET /repos/ocaml/opam-repository/contents/packages/ocaml-base-compiler
+    GET /repos/ocaml/opam/releases
+    opam init --auto-setup --bare --enable-shell-hook default https://opam.ocaml.org
+    opam switch --no-install --packages=ocaml-base-compiler.5.5.0 create .
+    opam config report
+  `);
+  });
+
+  it("trims and saves the Dune cache in the post step when state is present", async () => {
+    setInputs();
+    githubRequests.length = 0;
+    transcript.length = 0;
+    process.env.PATH = `${path.join(toolCache, "opam", "2.6.1", arch)}${path.delimiter}${process.env.PATH ?? ""}`;
+    process.env["STATE_dune-cache-key"] = "v3-setup-ocaml-dune-key";
+
+    await dune.post(environment.current(), { cacheClient: recordingCache });
+    flushStdout();
+
+    expect(normalise([...githubRequests.toSorted(), ...transcript].join("\n")))
+      .toMatchInlineSnapshot(`
+      GET /repos/ocaml/example/actions/runs/123/jobs
+      opam exec -- dune cache trim --size=2500MB
+      cache save v3-setup-ocaml-dune-key
+        <runner>/home/.cache/dune
+    `);
+  });
+
+  it("skips the post step when no Dune cache key was recorded", async () => {
+    setInputs();
+    githubRequests.length = 0;
+    transcript.length = 0;
+
+    await dune.post(environment.current(), { cacheClient: recordingCache });
+    flushStdout();
+
+    expect([...githubRequests, ...transcript]).toStrictEqual([]);
   });
 });

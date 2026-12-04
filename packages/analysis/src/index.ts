@@ -2,20 +2,14 @@ import * as process from "node:process";
 
 import * as core from "@actions/core";
 
-import { analysis } from "./analysis.js";
-import { installDune, installOpamPackages } from "./opam.js";
+import * as analysis from "./analysis.js";
 
 const run = async () => {
   try {
-    await installOpamPackages();
-    await installDune();
-    await analysis();
+    await analysis.run();
     process.exit(0);
   } catch (error) {
-    if (error instanceof Error) {
-      core.error(error.message);
-    }
-
+    core.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 };

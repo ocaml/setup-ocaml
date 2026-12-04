@@ -23,16 +23,16 @@ import { createHmac } from "node:crypto";
 import { StringDecoder } from "string_decoder";
 import * as child from "child_process";
 import { setTimeout as setTimeout$1 } from "timers";
-import * as buffer from "buffer";
-import { Buffer as Buffer$1 } from "buffer";
 import * as os from "node:os";
 import os$3, { EOL as EOL$2 } from "node:os";
 import path$2 from "node:path";
-import fs$1 from "node:fs";
+import * as buffer from "buffer";
+import { Buffer as Buffer$2 } from "buffer";
 import * as stream from "stream";
 import { Readable as Readable$1 } from "stream";
 import { URL as URL$1 } from "url";
 import https$1 from "node:https";
+import fs$1 from "node:fs";
 
 // \0rolldown/runtime.js
 var __create = Object.create;
@@ -22724,52 +22724,107 @@ function superRefine(fn, params) {
 	return _superRefine(fn, params);
 }
 
-// src/constants.ts
-const RunnerEnvironmentSchema = _enum(["github-hosted", "self-hosted"]);
-const ARCHITECTURES = /* @__PURE__ */ new Map([
+// src/environment.ts
+const runnerSchema = _enum(["github-hosted", "self-hosted"]);
+const archs = /* @__PURE__ */ new Map([
 	["arm", "armhf"],
 	["arm64", "arm64"],
 	["riscv64", "riscv64"],
 	["s390x", "s390x"],
 	["x64", "x86_64"]
 ]);
-const ARCHITECTURE = (() => {
-	const architecture = ARCHITECTURES.get(process$1.arch);
-	if (architecture === void 0) throw new Error(`'${process$1.arch}' is not supported. Supported architectures: ${[...ARCHITECTURES.keys()].join(", ")}`);
-	return architecture;
-})();
-const PLATFORMS = /* @__PURE__ */ new Map([
+const platforms = /* @__PURE__ */ new Map([
 	["darwin", "macos"],
 	["linux", "linux"],
 	["win32", "windows"]
 ]);
-const PLATFORM = (() => {
-	const platform = PLATFORMS.get(process$1.platform);
-	if (platform === void 0) throw new Error(`'${process$1.platform}' is not supported. Supported platforms: ${[...PLATFORMS.keys()].join(", ")}`);
-	return platform;
-})();
-const RUNNER_ENVIRONMENT = (() => {
-	const { ImageOS } = process$1.env;
-	const runnerEnvironment = RunnerEnvironmentSchema.optional().parse(process$1.env.RUNNER_ENVIRONMENT);
-	if (ImageOS !== void 0 && ImageOS !== "") return "github-hosted";
-	if (!runnerEnvironment) return "self-hosted";
-	return runnerEnvironment;
-})();
-const GITHUB_WORKSPACE = process$1.env.GITHUB_WORKSPACE ?? process$1.cwd();
-const MSYS2_ROOT = path$2.join("C:", "msys64");
-const OPAM_ROOT = (() => {
-	if (PLATFORM === "windows") return path$2.join("C:", ".opam");
-	return path$2.join(os.homedir(), ".opam");
-})();
-const CYGWIN_ROOT = path$2.join(OPAM_ROOT, ".cygwin", "root");
-const CYGWIN_ROOT_BIN = path$2.join(CYGWIN_ROOT, "bin");
-const CYGWIN_BASH_ENV = path$2.join(CYGWIN_ROOT, "bash_env");
-const DUNE_CACHE_ROOT = (() => {
-	const xdgCacheHome = process$1.env.XDG_CACHE_HOME;
-	if (xdgCacheHome !== void 0 && xdgCacheHome !== "") return path$2.join(xdgCacheHome, "dune");
-	if (PLATFORM === "windows") return path$2.join("C:", "dune");
-	return path$2.join(os.homedir(), ".cache", "dune");
-})();
+const currentRuntime = () => ({
+	arch: process$1.arch,
+	cwd: process$1.cwd(),
+	env: process$1.env,
+	homedir: os.homedir(),
+	platform: process$1.platform
+});
+const nonEmpty = (value) => value !== void 0 && value !== "" ? value : void 0;
+const archOfStringExn = (raw) => {
+	const value = archs.get(raw);
+	if (value === void 0) throw new Error(`'${raw}' is not supported. Supported architectures: ${[...archs.keys()].join(", ")}`);
+	return value;
+};
+const platformOfStringExn = (raw) => {
+	const value = platforms.get(raw);
+	if (value === void 0) throw new Error(`'${raw}' is not supported. Supported platforms: ${[...platforms.keys()].join(", ")}`);
+	return value;
+};
+const runnerOfEnvExn = (env) => {
+	if (nonEmpty(env.ImageOS) !== void 0) return "github-hosted";
+	const raw = nonEmpty(env.RUNNER_ENVIRONMENT);
+	if (raw === void 0) return "self-hosted";
+	return runnerSchema.parse(raw);
+};
+/**
+* Joins path segments using the path convention of the target platform.
+*
+* @param targetPlatform - Target host platform.
+* @param segments - Path segments to join.
+* @returns The joined path.
+*/
+const joinPath = (targetPlatform, ...segments) => {
+	switch (targetPlatform) {
+		case "windows": return path$2.win32.join(...segments);
+		case "linux":
+		case "macos": return path$2.posix.join(...segments);
+		default: throw new Error(`Unhandled platform: ${String(targetPlatform)}`);
+	}
+};
+/**
+* Detects the host platform, architecture, runner environment, and tool paths.
+*
+* @returns The resolved host environment.
+*/
+const current = () => {
+	const rt = currentRuntime();
+	const hostArch = archOfStringExn(rt.arch);
+	const hostPlatform = platformOfStringExn(rt.platform);
+	const hostRunner = runnerOfEnvExn(rt.env);
+	const workspace = nonEmpty(rt.env.GITHUB_WORKSPACE) ?? rt.cwd;
+	const xdgCacheHome = nonEmpty(rt.env.XDG_CACHE_HOME);
+	switch (hostPlatform) {
+		case "windows": {
+			const msys2Root = path$2.win32.join("C:", "msys64");
+			const opamRoot = path$2.win32.join("C:", ".opam");
+			const cygwinRoot = path$2.win32.join(opamRoot, ".cygwin", "root");
+			const cygwinBashEnv = path$2.win32.join(cygwinRoot, "bash_env");
+			const cygwinRootBin = path$2.win32.join(cygwinRoot, "bin");
+			const userProfile = nonEmpty(rt.env.USERPROFILE) ?? rt.homedir;
+			return {
+				cygwinBashEnv,
+				cygwinRootBin,
+				duneCacheRoot: xdgCacheHome === void 0 ? path$2.win32.join("C:", "dune") : path$2.win32.join(xdgCacheHome, "dune"),
+				msys2Root,
+				opamRoot,
+				userProfile,
+				workspace,
+				arch: hostArch,
+				platform: hostPlatform,
+				runner: hostRunner
+			};
+		}
+		case "linux":
+		case "macos": {
+			const opamRoot = path$2.posix.join(rt.homedir, ".opam");
+			return {
+				duneCacheRoot: xdgCacheHome === void 0 ? path$2.posix.join(rt.homedir, ".cache", "dune") : path$2.posix.join(xdgCacheHome, "dune"),
+				opamRoot,
+				workspace,
+				arch: hostArch,
+				platform: hostPlatform,
+				runner: hostRunner
+			};
+		}
+		default: throw new Error(`Unhandled platform: ${String(hostPlatform)}`);
+	}
+};
 
 // node_modules/@actions/glob/lib/internal-glob-options-helper.js
 /**
@@ -25109,7 +25164,7 @@ var __awaiter$9 = void 0 && (void 0).__awaiter || function(thisArg, _arguments, 
 * @param patterns  Patterns separated by newlines
 * @param options   Glob options
 */
-function create(patterns, options) {
+function create$1(patterns, options) {
 	return __awaiter$9(this, void 0, void 0, function* () {
 		return yield DefaultGlobber.create(patterns, options);
 	});
@@ -27031,7 +27086,7 @@ function resolvePaths(patterns) {
 		var _d;
 		const paths = [];
 		const workspace = (_d = process.env["GITHUB_WORKSPACE"]) !== null && _d !== void 0 ? _d : process.cwd();
-		const globber = yield create(patterns.join("\n"), { implicitDescendants: false });
+		const globber = yield create$1(patterns.join("\n"), { implicitDescendants: false });
 		try {
 			for (var _e = true, _f = __asyncValues(globber.globGenerator()), _g; _g = yield _f.next(), _a = _g.done, !_a; _e = true) {
 				_c = _g.value;
@@ -54864,7 +54919,7 @@ var AvroReadableFromStream = class extends AvroReadable {
 	_position;
 	_readable;
 	toUint8Array(data) {
-		if (typeof data === "string") return Buffer$1.from(data);
+		if (typeof data === "string") return Buffer$2.from(data);
 		return data;
 	}
 	constructor(readable) {
@@ -59631,7 +59686,7 @@ function commitCache(httpClient, cacheId, filesize) {
 		}));
 	});
 }
-function saveCache$2(cacheId, archivePath, signedUploadURL, options) {
+function saveCache$1(cacheId, archivePath, signedUploadURL, options) {
 	return __awaiter$4(this, void 0, void 0, function* () {
 		if (getUploadOptions(options).useAzureSdk) {
 			if (!signedUploadURL) throw new Error("Azure Storage SDK can only be used when a signed URL is provided.");
@@ -65045,8 +65100,8 @@ var cache_exports = /* @__PURE__ */ __exportAll({
 	ReserveCacheError: () => ReserveCacheError,
 	ValidationError: () => ValidationError,
 	isFeatureAvailable: () => isFeatureAvailable,
-	restoreCache: () => restoreCache$1,
-	saveCache: () => saveCache$1
+	restoreCache: () => restoreCache,
+	saveCache: () => saveCache
 });
 var __awaiter$1 = void 0 && (void 0).__awaiter || function(thisArg, _arguments, P, generator) {
 	function adopt(value) {
@@ -65162,7 +65217,7 @@ function isFeatureAvailable() {
 * @param enableCrossOsArchive an optional boolean enabled to restore on windows any cache created on any platform
 * @returns string returns the key for the cache hit, otherwise returns undefined
 */
-function restoreCache$1(paths_1, primaryKey_1, restoreKeys_1, options_1) {
+function restoreCache(paths_1, primaryKey_1, restoreKeys_1, options_1) {
 	return __awaiter$1(this, arguments, void 0, function* (paths, primaryKey, restoreKeys, options, enableCrossOsArchive = false) {
 		const cacheServiceVersion = getCacheServiceVersion();
 		debug(`Cache service version: ${cacheServiceVersion}`);
@@ -65320,7 +65375,7 @@ function restoreCacheV2(paths_1, primaryKey_1, restoreKeys_1, options_1) {
 * @param options cache upload options
 * @returns number returns cacheId if the cache was saved successfully and throws an error if save fails
 */
-function saveCache$1(paths_1, key_1, options_1) {
+function saveCache(paths_1, key_1, options_1) {
 	return __awaiter$1(this, arguments, void 0, function* (paths, key, options, enableCrossOsArchive = false) {
 		const cacheServiceVersion = getCacheServiceVersion();
 		debug(`Cache service version: ${cacheServiceVersion}`);
@@ -65380,7 +65435,7 @@ function saveCacheV1(paths_1, key_1, options_1) {
 				throw new ReserveCacheError(`Unable to reserve cache with key ${key}, another job may be creating this cache. More details: ${(_f = reserveCacheResponse === null || reserveCacheResponse === void 0 ? void 0 : reserveCacheResponse.error) === null || _f === void 0 ? void 0 : _f.message}`);
 			}
 			debug(`Saving Cache (ID: ${cacheId})`);
-			yield saveCache$2(cacheId, archivePath, "", options);
+			yield saveCache$1(cacheId, archivePath, "", options);
 		} catch (error) {
 			const typedError = error;
 			if (typedError.name === ValidationError.name) throw error;
@@ -65451,7 +65506,7 @@ function saveCacheV2(paths_1, key_1, options_1) {
 				throw new ReserveCacheError(`Unable to reserve cache with key ${key}, another job may be creating this cache.`);
 			}
 			debug(`Attempting to upload cache located at: ${archivePath}`);
-			yield saveCache$2(cacheId, archivePath, signedUploadUrl, options);
+			yield saveCache$1(cacheId, archivePath, signedUploadUrl, options);
 			const finalizeRequest = {
 				key,
 				version,
@@ -85055,44 +85110,40 @@ var import_lib = /* @__PURE__ */ __toESM(require_lib(), 1);
 /**
 * Converts a Windows path to the form MSYS2 passes to Unix tools.
 *
-* @param windowsPath - Absolute Windows path.
+* @param winPath - Absolute Windows path.
 * @returns The same path with a slash drive prefix and forward slashes.
 */
-const toMsysPath = (windowsPath) => {
-	const { root } = path$2.win32.parse(windowsPath);
-	return `/${root.charAt(0).toLowerCase()}/${windowsPath.slice(root.length).replaceAll("\\", "/")}`;
+const toMsys = (winPath) => {
+	const { root } = path$2.win32.parse(winPath);
+	return `/${root.charAt(0).toLowerCase()}/${winPath.slice(root.length).replaceAll("\\", "/")}`;
 };
 /**
 * Converts a Windows path to the Cygwin /cygdrive form.
 *
-* @param windowsPath - Absolute Windows path.
+* @param winPath - Absolute Windows path.
 * @returns The path under /cygdrive.
 */
-const toCygwinPath = (windowsPath) => path$2.posix.join("/cygdrive", toMsysPath(windowsPath));
+const toCygwin = (winPath) => path$2.posix.join("/cygdrive", toMsys(winPath));
 
 // src/cache.ts
-const DUNE_CACHE_KEY_STATE = "dune-cache-key";
-const composeDuneCacheKeys = (cachePrefix, ocamlCompiler) => {
+const duneKeyState = "dune-cache-key";
+const duneKeys = (host, { compiler, prefix }) => {
 	const { workflow, job, runId } = context;
 	const plainKey = [
-		ocamlCompiler,
+		compiler,
 		workflow,
 		job
 	].join(",");
 	const hash = crypto.createHash("sha256").update(plainKey).digest("hex");
-	const key = `${cachePrefix}-setup-ocaml-dune-${PLATFORM}-${ARCHITECTURE}-${hash}-${runId}`;
-	const restoreKeys = [
-		key,
-		`${cachePrefix}-setup-ocaml-dune-${PLATFORM}-${ARCHITECTURE}-${hash}-`,
-		`${cachePrefix}-setup-ocaml-dune-${PLATFORM}-${ARCHITECTURE}-`
-	];
+	const key = `${prefix}-setup-ocaml-dune-${host.platform}-${host.arch}-${hash}-${runId}`;
+	const restoreKeys = [`${prefix}-setup-ocaml-dune-${host.platform}-${host.arch}-${hash}-`, `${prefix}-setup-ocaml-dune-${host.platform}-${host.arch}-`];
 	debug(`dune cache key: ${plainKey}`);
 	return {
 		key,
 		restoreKeys
 	};
 };
-const getMsvcVersion = async () => {
+const msvcVersion = async () => {
 	const { stdout } = await getExecOutput("vswhere", [
 		"-latest",
 		"-property",
@@ -85100,74 +85151,94 @@ const getMsvcVersion = async () => {
 	], { silent: true });
 	return stdout.trim();
 };
-const composeOpamCacheKeys = async (inputs, opamVersion, ocamlCompiler) => {
-	const sandbox = inputs.opamDisableSandboxing ? "nosandbox" : "sandbox";
-	const repositoryUrls = inputs.opamRepositoriesLowestPriorityFirst.map(([, value]) => value).join(",");
-	const osInfo = await import_lib.osInfo();
-	const components = [
-		PLATFORM,
-		osInfo.release,
-		ARCHITECTURE,
-		opamVersion,
-		ocamlCompiler,
-		repositoryUrls,
-		sandbox
-	];
-	if (PLATFORM === "windows") {
-		components.push(inputs.windowsEnvironment, inputs.windowsCompiler);
-		if (inputs.windowsCompiler === "msvc") {
-			const msvcVersion = await getMsvcVersion();
-			components.push(msvcVersion);
+const windowsSwitchPath = (env, localSwitch) => {
+	switch (env) {
+		case "msys2": return toMsys(localSwitch);
+		case "cygwin": return toCygwin(localSwitch);
+		default: throw new Error(`Unhandled Windows environment: ${String(env)}`);
+	}
+};
+const windowsKeyParts = async (target) => {
+	switch (target.windowsCompiler) {
+		case "mingw": return [target.windowsEnv, target.windowsCompiler];
+		case "msvc": return [
+			target.windowsEnv,
+			target.windowsCompiler,
+			await msvcVersion()
+		];
+		default: {
+			const unreachable = target.windowsCompiler;
+			throw new Error(`Unhandled Windows compiler: ${String(unreachable)}`);
 		}
 	}
-	const plainKey = components.join(",");
-	const hash = crypto.createHash("sha256").update(plainKey).digest("hex");
-	const key = `${inputs.cachePrefix}-setup-ocaml-opam-${hash}`;
-	const restoreKeys = [key];
-	debug(`opam cache key: ${plainKey}`);
+};
+const targetKeyParts = async (target) => {
+	switch (target.platform) {
+		case "windows": return ["sandbox", ...await windowsKeyParts(target)];
+		case "linux":
+		case "macos": return [target.disableSandboxing ? "nosandbox" : "sandbox"];
+		default: throw new Error(`Unhandled platform: ${String(target)}`);
+	}
+};
+const opamPaths = (target) => {
+	const localSwitch = joinPath(target.platform, target.workspace, "_opam");
+	switch (target.platform) {
+		case "windows": return [
+			target.opamRoot,
+			localSwitch,
+			windowsSwitchPath(target.windowsEnv, localSwitch)
+		];
+		case "linux":
+		case "macos": return [target.opamRoot, localSwitch];
+		default: throw new Error(`Unhandled platform: ${String(target)}`);
+	}
+};
+const createOpamSpec = async (target, { compiler, opamVersion, prefix, repos }) => {
+	const repoUrls = repos.map(([, url]) => url).join(",");
+	const [{ release: osRelease }, suffixParts] = await Promise.all([import_lib.osInfo(), targetKeyParts(target)]);
+	const plainKey = [
+		target.platform,
+		osRelease,
+		target.arch,
+		opamVersion,
+		compiler,
+		repoUrls,
+		...suffixParts
+	].join(",");
 	return {
-		key,
-		restoreKeys
+		plainKey,
+		key: `${prefix}-setup-ocaml-opam-${crypto.createHash("sha256").update(plainKey).digest("hex")}`,
+		paths: opamPaths(target)
 	};
 };
-const composeDuneCachePaths = () => [DUNE_CACHE_ROOT];
-const composeOpamCachePaths = (windowsEnvironment) => {
-	const opamLocalCachePath = path$2.join(GITHUB_WORKSPACE, "_opam");
-	const paths = [OPAM_ROOT, opamLocalCachePath];
-	if (PLATFORM === "windows") {
-		if (windowsEnvironment === "msys2") paths.push(toMsysPath(opamLocalCachePath));
-		if (windowsEnvironment === "cygwin") paths.push(toCygwinPath(opamLocalCachePath));
-	}
-	return paths;
-};
-const restoreCache = async (key, restoreKeys, paths, actionsCache, options) => {
-	if (!actionsCache.isFeatureAvailable()) {
+const restore = async (client, { cachePaths, key, options, restoreKeys }) => {
+	if (!client.isFeatureAvailable()) {
 		info("Actions cache service feature is unavailable");
 		return null;
 	}
 	try {
-		const cacheKey = await actionsCache.restoreCache(paths, key, restoreKeys, {
+		const hit = await client.restoreCache(cachePaths, key, restoreKeys, {
 			useAzureSdk: true,
 			...options
 		});
-		if (cacheKey === void 0 || cacheKey === "") {
+		if (hit === void 0 || hit === "") {
 			info(`Cache is not found for input keys: ${[key, ...restoreKeys].join(", ")}`);
 			return null;
 		}
-		info(`Cache restored from key: ${cacheKey}`);
-		return cacheKey;
+		info(`Cache restored from key: ${hit}`);
+		return hit;
 	} catch (error) {
 		warning(`Failed to restore cache: ${error instanceof Error ? error.message : String(error)}`);
 		return null;
 	}
 };
-const saveCache = async (key, paths, actionsCache) => {
-	if (!actionsCache.isFeatureAvailable()) {
+const save = async (client, { cachePaths, key }) => {
+	if (!client.isFeatureAvailable()) {
 		info("Actions cache service feature is unavailable");
 		return;
 	}
 	try {
-		await actionsCache.saveCache(paths, key, { useAzureSdk: true });
+		await client.saveCache(cachePaths, key, { useAzureSdk: true });
 	} catch (error) {
 		warning(`Failed to save cache: ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -85175,57 +85246,76 @@ const saveCache = async (key, paths, actionsCache) => {
 /**
 * Restores the dune cache for this compiler and stores its key for the post step.
 *
-* @param cachePrefix - Prefix shared by cache keys for this repository.
-* @param ocamlCompiler - Compiler package that distinguishes the dune cache.
-* @param actionsCache - Cache client. Production uses the GitHub Actions cache.
+* @param host - Target host environment supplying platform, architecture, and Dune cache path.
+* @param params - Cache prefix, compiler package, and optional cache client override.
 */
-const restoreDuneCache = async (cachePrefix, ocamlCompiler, actionsCache = cache_exports) => {
+const restoreDune = async (host, { client = cache_exports, compiler, prefix }) => {
 	await group("Restoring dune cache", async () => {
-		const { key, restoreKeys } = composeDuneCacheKeys(cachePrefix, ocamlCompiler);
-		saveState(DUNE_CACHE_KEY_STATE, key);
-		const paths = composeDuneCachePaths();
-		await restoreCache(key, restoreKeys, paths, actionsCache);
+		const { key, restoreKeys } = duneKeys(host, {
+			compiler,
+			prefix
+		});
+		saveState(duneKeyState, key);
+		await restore(client, {
+			key,
+			restoreKeys,
+			cachePaths: [host.duneCacheRoot]
+		});
 	});
 };
 /**
-* Restores the opam root and local switch from the Actions cache.
+* Restores the opam root and local switch from the Actions cache and returns the computed cache specification.
 *
-* @param inputs - Action inputs that choose the cache key.
-* @param opamVersion - Installed opam version included in the cache key.
-* @param ocamlCompiler - Compiler package included in the cache key.
-* @param actionsCache - Cache client. Production uses the GitHub Actions cache.
-* @returns Restored cache key, or null when the entry is missing or the cache is unavailable.
+* @param target - Resolved host and platform setup target.
+* @param params - Cache parameters and optional cache client override.
+* @returns The restored cache key (or null on miss) together with the reusable cache specification.
 */
-const restoreOpamCache = async (inputs, opamVersion, ocamlCompiler, actionsCache = cache_exports) => await group("Restoring opam cache", async () => {
-	const { key, restoreKeys } = await composeOpamCacheKeys(inputs, opamVersion, ocamlCompiler);
-	const paths = composeOpamCachePaths(inputs.windowsEnvironment);
-	return await restoreCache(key, restoreKeys, paths, actionsCache);
+const restoreOpam = async (target, { client = cache_exports, compiler, opamVersion, prefix, repos }) => await group("Restoring opam cache", async () => {
+	const spec = await createOpamSpec(target, {
+		compiler,
+		opamVersion,
+		prefix,
+		repos
+	});
+	debug(`opam cache key: ${spec.plainKey}`);
+	return {
+		hit: await restore(client, {
+			cachePaths: [...spec.paths],
+			key: spec.key,
+			restoreKeys: []
+		}),
+		spec
+	};
 });
 /**
 * Saves the dune cache under the key recorded during setup.
 *
-* @param key - Cache key stored in the action state.
-* @param actionsCache - Cache client. Production uses the GitHub Actions cache.
+* @param host - Host environment supplying the Dune cache directory.
+* @param params - Cache key stored in action state and optional cache client override.
 */
-const saveDuneCache = async (key, actionsCache = cache_exports) => {
+const saveDune = async (host, { client = cache_exports, key }) => {
 	await group("Saving dune cache", async () => {
-		const paths = composeDuneCachePaths();
-		await saveCache(key, paths, actionsCache);
+		await save(client, {
+			cachePaths: [host.duneCacheRoot],
+			key
+		});
 	});
 };
 /**
 * Saves the opam root and local switch when this key is not already cached.
 *
-* @param inputs - Action inputs that choose the cache key.
-* @param opamVersion - Installed opam version included in the cache key.
-* @param ocamlCompiler - Compiler package included in the cache key.
-* @param actionsCache - Cache client. Production uses the GitHub Actions cache.
+* @param spec - Opam cache specification computed during restore.
+* @param options - Optional cache client override.
 */
-const saveOpamCache = async (inputs, opamVersion, ocamlCompiler, actionsCache = cache_exports) => {
+const saveOpam = async (spec, { client = cache_exports } = {}) => {
 	await group("Saving opam cache", async () => {
-		const { key, restoreKeys } = await composeOpamCacheKeys(inputs, opamVersion, ocamlCompiler);
-		const paths = composeOpamCachePaths(inputs.windowsEnvironment);
-		if (await restoreCache(key, restoreKeys, paths, actionsCache, { lookupOnly: true }) === null) {
+		debug(`opam cache key: ${spec.plainKey}`);
+		if (await restore(client, {
+			cachePaths: [...spec.paths],
+			key: spec.key,
+			options: { lookupOnly: true },
+			restoreKeys: []
+		}) === null) {
 			await exec("opam", [
 				"clean",
 				"--all-switches",
@@ -85235,41 +85325,11 @@ const saveOpamCache = async (inputs, opamVersion, ocamlCompiler, actionsCache = 
 				"--untracked",
 				"--unused-repositories"
 			]);
-			await saveCache(key, paths, actionsCache);
+			await save(client, {
+				cachePaths: [...spec.paths],
+				key: spec.key
+			});
 		} else info("Cache entry with the same key, version, and scope already exists");
-	});
-};
-
-// src/dune.ts
-const DUNE_CACHE_TOTAL_SIZE_MB = 5e3;
-/** Installs dune into the current opam switch. */
-const installDune = async () => {
-	await group("Installing dune", async () => {
-		await exec("opam", ["install", "dune"]);
-	});
-};
-/**
-* Trims the dune cache so each job in this run keeps an equal share.
-*
-* @param octokit - GitHub client used to count jobs in the current run.
-*/
-const trimDuneCache = async (octokit) => {
-	await group("Clearing old dune cache files to save space", async () => {
-		const { repo: { owner, repo }, runId } = context;
-		const { data: { total_count: totalCount } } = await octokit.rest.actions.listJobsForWorkflowRun({
-			owner,
-			repo,
-			run_id: runId
-		});
-		const cacheSize = Math.floor(DUNE_CACHE_TOTAL_SIZE_MB / totalCount);
-		await exec("opam", [
-			"exec",
-			"--",
-			"dune",
-			"cache",
-			"trim",
-			`--size=${cacheSize}MB`
-		]);
 	});
 };
 
@@ -86515,6 +86575,50 @@ retry.VERSION = VERSION;
 * @param token - GitHub token sent with each API request.
 * @returns The Octokit client.
 */
-const createOctokit = (token) => getOctokit(token, void 0, retry);
+const create = (token) => getOctokit(token, void 0, retry);
 
-export { getState as A, HttpClient as B, string as C, exportVariable as D, error$1 as E, exec as F, __require as H, getExecOutput as I, cp as L, info as M, isDebug as N, getBooleanInput as O, notice as P, mkdirP as R, record as S, debug as T, __toESM as U, __commonJSMin as V, GITHUB_WORKSPACE as _, restoreDuneCache as a, PLATFORM as b, saveOpamCache as c, require_semver as d, create as f, DUNE_CACHE_ROOT as g, CYGWIN_ROOT_BIN as h, DUNE_CACHE_KEY_STATE as i, group as j, getInput as k, toMsysPath as l, CYGWIN_BASH_ENV as m, installDune as n, restoreOpamCache as o, ARCHITECTURE as p, trimDuneCache as r, saveDuneCache as s, createOctokit as t, cache_exports as u, MSYS2_ROOT as v, addPath as w, RUNNER_ENVIRONMENT as x, OPAM_ROOT as y, rmRF as z };
+// src/dune.ts
+const totalCacheSizeMb = 5e3;
+/** Installs dune into the current opam switch. */
+const install = async () => {
+	await group("Installing dune", async () => {
+		await exec("opam", ["install", "dune"]);
+	});
+};
+const trimCache = async (client) => {
+	await group("Clearing old dune cache files to save space", async () => {
+		const { repo: { owner, repo }, runId } = context;
+		const { data: { total_count: totalCount } } = await client.rest.actions.listJobsForWorkflowRun({
+			owner,
+			repo,
+			run_id: runId
+		});
+		const sizeMb = Math.floor(totalCacheSizeMb / Math.max(1, totalCount));
+		await exec("opam", [
+			"exec",
+			"--",
+			"dune",
+			"cache",
+			"trim",
+			`--size=${sizeMb}MB`
+		]);
+	});
+};
+/**
+* Trims and saves the Dune cache when the main step recorded a cache key.
+*
+* @param host - Host environment supplying the Dune cache directory.
+* @param options - Optional cache client override.
+*/
+const post = async (host, { cacheClient } = {}) => {
+	const key = getState(duneKeyState);
+	if (key === "") return;
+	const client = create(getInput("github-token"));
+	await trimCache(client);
+	await saveDune(host, {
+		key,
+		client: cacheClient
+	});
+};
+
+export { rmRF as A, info as C, getExecOutput as D, exec as E, __commonJSMin as M, __require as N, cp as O, __toESM as P, group as S, notice as T, debug as _, restoreOpam as a, getBooleanInput as b, cache_exports as c, current as d, joinPath as f, addPath as g, string as h, restoreDune as i, HttpClient as j, mkdirP as k, require_semver as l, record as m, post as n, saveOpam as o, _enum as p, create as r, toMsys as s, install as t, create$1 as u, error$1 as v, isDebug as w, getInput as x, exportVariable as y };
