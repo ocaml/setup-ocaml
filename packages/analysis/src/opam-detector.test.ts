@@ -27,9 +27,7 @@ describe("opamDetector.toBuildTargetExn", () => {
       ],
     });
 
-    const target = opamDetector.toBuildTargetExn(output, {
-      filePath: "example.opam",
-    });
+    const target = opamDetector.toBuildTargetExn(output, "example.opam");
 
     const lines = [
       ...target
@@ -72,9 +70,7 @@ describe("opamDetector.toBuildTargetExn", () => {
       ],
     });
 
-    const target = opamDetector.toBuildTargetExn(output, {
-      filePath: "example.opam",
-    });
+    const target = opamDetector.toBuildTargetExn(output, "example.opam");
 
     expect(
       target.directDependencies().map(({ packageURL }) => packageURL.toString())
@@ -89,8 +85,8 @@ describe("opamDetector.toBuildTargetExn", () => {
   it("throws when the opam tree is empty", () => {
     const output = opamDetector.outputSchema.parse({ tree: [] });
 
-    expect(() =>
-      opamDetector.toBuildTargetExn(output, { filePath: "example.opam" })
-    ).toThrow("No opam dependencies were found.");
+    expect(() => opamDetector.toBuildTargetExn(output, "example.opam")).toThrow(
+      "No opam dependencies were found."
+    );
   });
 });

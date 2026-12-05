@@ -24,13 +24,22 @@ export interface Spec {
   readonly plainKey: string;
 }
 
-type WindowsTarget = Extract<inputs.Target, { readonly platform: "windows" }>;
+/** Parameters required to compute and restore an opam cache entry. */
+export interface RestoreOpamOptions {
+  readonly client?: Backend;
+  readonly compiler: string;
+  readonly opamVersion: string;
+  readonly prefix: string;
+  readonly repos: inputs.Repositories;
+  readonly target: inputs.Target;
+}
 
 export const duneKeyState = "dune-cache-key";
 
 const duneKeys = (
   host: Pick<environment.T, "arch" | "platform">,
-  { compiler, prefix }: { readonly compiler: string; readonly prefix: string }
+  prefix: string,
+  compiler: string
 ) => {
   const { workflow, job, runId } = github.context;
   const plainKey = [compiler, workflow, job].join(",");
@@ -57,65 +66,6 @@ const msvcVersion = async () => {
   return stdout.trim();
 };
 
-const windowsSwitchPath = (
-  env: WindowsTarget["windowsEnv"],
-  localSwitch: string
-) => {
-  switch (env) {
-    case "msys2": {
-      return paths.toMsys(localSwitch);
-    }
-
-    case "cygwin": {
-      return paths.toCygwin(localSwitch);
-    }
-
-    default: {
-      const unreachable: never = env;
-      throw new Error(`Unhandled Windows environment: ${String(unreachable)}`);
-    }
-  }
-};
-
-const windowsKeyParts = async (target: WindowsTarget) => {
-  switch (target.windowsCompiler) {
-    case "mingw": {
-      return [target.windowsEnv, target.windowsCompiler] as const;
-    }
-
-    case "msvc": {
-      return [
-        target.windowsEnv,
-        target.windowsCompiler,
-        await msvcVersion(),
-      ] as const;
-    }
-
-    default: {
-      const unreachable: never = target.windowsCompiler;
-      throw new Error(`Unhandled Windows compiler: ${String(unreachable)}`);
-    }
-  }
-};
-
-const targetKeyParts = async (target: inputs.Target) => {
-  switch (target.platform) {
-    case "windows": {
-      return ["sandbox", ...(await windowsKeyParts(target))] as const;
-    }
-
-    case "linux":
-    case "macos": {
-      return [target.disableSandboxing ? "nosandbox" : "sandbox"] as const;
-    }
-
-    default: {
-      const unreachable: never = target;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
-  }
-};
-
 const opamPaths = (target: inputs.Target) => {
   const localSwitch = environment.joinPath(
     target.platform,
@@ -123,61 +73,59 @@ const opamPaths = (target: inputs.Target) => {
     "_opam"
   );
 
-  switch (target.platform) {
-    case "windows": {
-      return [
-        target.opamRoot,
-        localSwitch,
-        windowsSwitchPath(target.windowsEnv, localSwitch),
-      ] as const satisfies readonly string[];
-    }
+  const cachePaths = [target.opamRoot, localSwitch];
 
-    case "linux":
-    case "macos": {
-      return [
-        target.opamRoot,
-        localSwitch,
-      ] as const satisfies readonly string[];
-    }
-
-    default: {
-      const unreachable: never = target;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
+  if (target.platform === "windows") {
+    cachePaths.push(
+      target.windowsEnv === "msys2"
+        ? paths.toMsys(localSwitch)
+        : paths.toCygwin(localSwitch)
+    );
   }
+
+  return cachePaths;
 };
 
-const createOpamSpec = async (
-  target: inputs.Target,
-  {
-    compiler,
-    opamVersion,
-    prefix,
-    repos,
-  }: {
-    readonly compiler: string;
-    readonly opamVersion: string;
-    readonly prefix: string;
-    readonly repos: inputs.Repositories;
-  }
-) => {
+const createOpamSpec = async ({
+  compiler,
+  opamVersion,
+  prefix,
+  repos,
+  target,
+}: Omit<RestoreOpamOptions, "client">) => {
   const repoUrls = repos.map(([, url]) => url).join(",");
 
-  const [{ release: osRelease }, suffixParts] = await Promise.all([
+  const [{ release: osRelease }, msvc] = await Promise.all([
     system.osInfo(),
-    targetKeyParts(target),
+    target.platform === "windows" && target.windowsCompiler === "msvc"
+      ? msvcVersion()
+      : null,
   ]);
 
-  const plainKey = [
+  const sandbox =
+    target.platform !== "windows" && target.disableSandboxing
+      ? "nosandbox"
+      : "sandbox";
+
+  const components = [
     target.platform,
     osRelease,
     target.arch,
     opamVersion,
     compiler,
     repoUrls,
-    ...suffixParts,
-  ].join(",");
+    sandbox,
+  ];
 
+  if (target.platform === "windows") {
+    components.push(target.windowsEnv, target.windowsCompiler);
+
+    if (msvc !== null) {
+      components.push(msvc);
+    }
+  }
+
+  const plainKey = components.join(",");
   const hash = crypto.createHash("sha256").update(plainKey).digest("hex");
 
   return {
@@ -188,18 +136,11 @@ const createOpamSpec = async (
 };
 
 const restore = async (
+  key: string,
+  restoreKeys: string[],
+  cachePaths: string[],
   client: Backend,
-  {
-    cachePaths,
-    key,
-    options,
-    restoreKeys,
-  }: {
-    readonly cachePaths: string[];
-    readonly key: string;
-    readonly options?: DownloadOptions;
-    readonly restoreKeys: string[];
-  }
+  options?: DownloadOptions
 ) => {
   if (!client.isFeatureAvailable()) {
     core.info("Actions cache service feature is unavailable");
@@ -233,10 +174,7 @@ const restore = async (
   }
 };
 
-const save = async (
-  client: Backend,
-  { cachePaths, key }: { readonly cachePaths: string[]; readonly key: string }
-) => {
+const save = async (key: string, cachePaths: string[], client: Backend) => {
   if (!client.isFeatureAvailable()) {
     core.info("Actions cache service feature is unavailable");
 
@@ -258,69 +196,49 @@ const save = async (
  * Restores the dune cache for this compiler and stores its key for the post step.
  *
  * @param host - Target host environment supplying platform, architecture, and Dune cache path.
- * @param params - Cache prefix, compiler package, and optional cache client override.
+ * @param prefix - Prefix shared by cache keys for this repository.
+ * @param compiler - Compiler package that distinguishes the dune cache.
+ * @param client - Cache client. Production uses the GitHub Actions cache.
  */
 export const restoreDune = async (
   host: Pick<environment.T, "arch" | "duneCacheRoot" | "platform">,
-  {
-    client = actionsCache,
-    compiler,
-    prefix,
-  }: {
-    readonly client?: Backend;
-    readonly compiler: string;
-    readonly prefix: string;
-  }
+  prefix: string,
+  compiler: string,
+  client: Backend = actionsCache
 ) => {
   await core.group("Restoring dune cache", async () => {
-    const { key, restoreKeys } = duneKeys(host, { compiler, prefix });
+    const { key, restoreKeys } = duneKeys(host, prefix, compiler);
     core.saveState(duneKeyState, key);
-    await restore(client, {
-      key,
-      restoreKeys,
-      cachePaths: [host.duneCacheRoot],
-    });
+    await restore(key, restoreKeys, [host.duneCacheRoot], client);
   });
 };
 
 /**
  * Restores the opam root and local switch from the Actions cache and returns the computed cache specification.
  *
- * @param target - Resolved host and platform setup target.
- * @param params - Cache parameters and optional cache client override.
+ * @param options - Cache parameters, setup target, and optional cache client override.
  * @returns The restored cache key (or null on miss) together with the reusable cache specification.
  */
-export const restoreOpam = async (
-  target: inputs.Target,
-  {
-    client = actionsCache,
-    compiler,
-    opamVersion,
-    prefix,
-    repos,
-  }: {
-    readonly client?: Backend;
-    readonly compiler: string;
-    readonly opamVersion: string;
-    readonly prefix: string;
-    readonly repos: inputs.Repositories;
-  }
-) =>
+export const restoreOpam = async ({
+  client = actionsCache,
+  compiler,
+  opamVersion,
+  prefix,
+  repos,
+  target,
+}: RestoreOpamOptions) =>
   await core.group("Restoring opam cache", async () => {
-    const spec = await createOpamSpec(target, {
+    const spec = await createOpamSpec({
       compiler,
       opamVersion,
       prefix,
       repos,
+      target,
     });
 
     core.debug(`opam cache key: ${spec.plainKey}`);
 
-    const hit = await restore(client, {
-      cachePaths: [...spec.paths],
-      key: spec.key,
-      restoreKeys: [],
-    });
+    const hit = await restore(spec.key, [], [...spec.paths], client);
 
     return { hit, spec };
   });
@@ -329,17 +247,16 @@ export const restoreOpam = async (
  * Saves the dune cache under the key recorded during setup.
  *
  * @param host - Host environment supplying the Dune cache directory.
- * @param params - Cache key stored in action state and optional cache client override.
+ * @param key - Cache key stored in the action state.
+ * @param client - Cache client. Production uses the GitHub Actions cache.
  */
 export const saveDune = async (
   host: Pick<environment.T, "duneCacheRoot">,
-  {
-    client = actionsCache,
-    key,
-  }: { readonly client?: Backend | undefined; readonly key: string }
+  key: string,
+  client: Backend = actionsCache
 ) => {
   await core.group("Saving dune cache", async () => {
-    await save(client, { cachePaths: [host.duneCacheRoot], key });
+    await save(key, [host.duneCacheRoot], client);
   });
 };
 
@@ -347,20 +264,14 @@ export const saveDune = async (
  * Saves the opam root and local switch when this key is not already cached.
  *
  * @param spec - Opam cache specification computed during restore.
- * @param options - Optional cache client override.
+ * @param client - Cache client. Production uses the GitHub Actions cache.
  */
-export const saveOpam = async (
-  spec: Spec,
-  { client = actionsCache }: { readonly client?: Backend } = {}
-) => {
+export const saveOpam = async (spec: Spec, client: Backend = actionsCache) => {
   await core.group("Saving opam cache", async () => {
     core.debug(`opam cache key: ${spec.plainKey}`);
 
-    const hit = await restore(client, {
-      cachePaths: [...spec.paths],
-      key: spec.key,
-      options: { lookupOnly: true },
-      restoreKeys: [],
+    const hit = await restore(spec.key, [], [...spec.paths], client, {
+      lookupOnly: true,
     });
 
     if (hit === null) {
@@ -373,7 +284,7 @@ export const saveOpam = async (
         "--untracked",
         "--unused-repositories",
       ]);
-      await save(client, { cachePaths: [...spec.paths], key: spec.key });
+      await save(spec.key, [...spec.paths], client);
     } else {
       core.info(
         "Cache entry with the same key, version, and scope already exists"

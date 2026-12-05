@@ -32,10 +32,7 @@ const ofPackagePath = (pkgPath: string) => {
   return [parsed.version, opamVersion] as const;
 };
 
-const fetchVersions = async (
-  client: githubClient.T,
-  { repo }: { readonly repo: string }
-) => {
+const fetchVersions = async (client: githubClient.T, repo: string) => {
   const { data: entries } = await client.rest.repos.getContent({
     owner: "ocaml",
     path: "packages/ocaml-base-compiler",
@@ -54,10 +51,7 @@ const fetchVersions = async (
   );
 };
 
-const findMatch = (
-  versions: ReadonlyMap<string, string>,
-  { range }: { readonly range: string }
-) => {
+const findMatch = (versions: ReadonlyMap<string, string>, range: string) => {
   const keys = [...versions.keys()];
 
   const match =
@@ -70,23 +64,17 @@ const findMatch = (
   return match === null ? null : (versions.get(match) ?? null);
 };
 
-const resolveVersionExn = async (
-  client: githubClient.T,
-  { range }: { readonly range: string }
-) => {
-  const versions = await fetchVersions(client, { repo: "opam-repository" });
-  const match = findMatch(versions, { range });
+const resolveVersionExn = async (client: githubClient.T, range: string) => {
+  const versions = await fetchVersions(client, "opam-repository");
+  const match = findMatch(versions, range);
 
   if (match !== null) {
     return match;
   }
 
-  const archived = await fetchVersions(client, {
-    repo: "opam-repository-archive",
-  });
-
+  const archived = await fetchVersions(client, "opam-repository-archive");
   const merged = new Map([...archived, ...versions]);
-  const archivedMatch = findMatch(merged, { range });
+  const archivedMatch = findMatch(merged, range);
 
   if (archivedMatch !== null) {
     return archivedMatch;
@@ -108,7 +96,7 @@ export const resolveExn = async (client: githubClient.T, spec: string) => {
   const range = normalisePrerelease(spec);
 
   if (isValidRange(range)) {
-    const version = await resolveVersionExn(client, { range });
+    const version = await resolveVersionExn(client, range);
 
     return `${compilerPackagePrefix}${version}`;
   }

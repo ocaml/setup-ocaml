@@ -16,8 +16,7 @@ export type Repositories = readonly [Repository, ...Repository[]];
 
 type WindowsEnv = z.infer<typeof windowsEnvSchema>;
 
-/** Windows C toolchain selected for the OCaml compiler. */
-export type WindowsCompiler = z.infer<typeof windowsCompilerSchema>;
+type WindowsCompiler = z.infer<typeof windowsCompilerSchema>;
 
 type Cache =
   | { readonly kind: "disabled" }
@@ -81,8 +80,9 @@ const repositoriesOfYamlExn = (raw: string) => {
 };
 
 const enumOfStringExn = <const V extends string>(
-  schema: z.ZodEnum<Record<V, V>>,
-  { name, raw }: { readonly name: string; readonly raw: string }
+  name: string,
+  raw: string,
+  schema: z.ZodEnum<Record<V, V>>
 ) => {
   const value = raw.toLowerCase();
   const parsed = schema.safeParse(value);
@@ -129,15 +129,17 @@ export const ofEnvExn = (
       }
     : { kind: "disabled" };
 
-  const windowsEnv = enumOfStringExn(windowsEnvSchema, {
-    name: "windows-environment",
-    raw: core.getInput("windows-environment"),
-  });
+  const windowsEnv = enumOfStringExn(
+    "windows-environment",
+    core.getInput("windows-environment"),
+    windowsEnvSchema
+  );
 
-  const windowsCompiler = enumOfStringExn(windowsCompilerSchema, {
-    name: "windows-compiler",
-    raw: core.getInput("windows-compiler"),
-  });
+  const windowsCompiler = enumOfStringExn(
+    "windows-compiler",
+    core.getInput("windows-compiler"),
+    windowsCompilerSchema
+  );
 
   const allowPrereleaseOpam = core.getBooleanInput("allow-prerelease-opam");
   const githubToken = core.getInput("github-token");
@@ -163,26 +165,16 @@ export const ofEnvExn = (
  * @returns The platform-narrowed setup target.
  */
 export const toTarget = (t: T, host: environment.T) => {
-  switch (host.platform) {
-    case "windows": {
-      return {
-        ...host,
-        windowsCompiler: t.windowsCompiler,
-        windowsEnv: t.windowsEnv,
-      } satisfies Target;
-    }
-
-    case "linux":
-    case "macos": {
-      return {
-        ...host,
-        disableSandboxing: t.opamDisableSandboxing,
-      } satisfies Target;
-    }
-
-    default: {
-      const unreachable: never = host;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
+  if (host.platform === "windows") {
+    return {
+      ...host,
+      windowsCompiler: t.windowsCompiler,
+      windowsEnv: t.windowsEnv,
+    } satisfies Target;
   }
+
+  return {
+    ...host,
+    disableSandboxing: t.opamDisableSandboxing,
+  } satisfies Target;
 };

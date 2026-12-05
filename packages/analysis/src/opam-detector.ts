@@ -27,10 +27,8 @@ const purlOfDependency = ({ name, version }: Dependency) =>
 
 const collect = (
   cache: PackageCache,
-  {
-    deps,
-    expanded,
-  }: { readonly deps: readonly Dependency[]; readonly expanded: Set<string> }
+  expanded: Set<string>,
+  deps: readonly Dependency[]
 ) =>
   deps.map((dep) => {
     const pkg = cache.package(purlOfDependency(dep));
@@ -42,10 +40,7 @@ const collect = (
 
     expanded.add(id);
 
-    const nested: Package[] = collect(cache, {
-      expanded,
-      deps: dep.dependencies,
-    });
+    const nested: Package[] = collect(cache, expanded, dep.dependencies);
 
     return pkg.dependsOnPackages([...new Set(nested)]);
   });
@@ -54,13 +49,10 @@ const collect = (
  * Builds a dependency-submission target from one opam tree.
  *
  * @param t - Parsed opam tree for a single package file.
- * @param params - Package file path relative to the workspace.
+ * @param filePath - Package file path relative to the workspace.
  * @returns The build target and its direct dependencies.
  */
-export const toBuildTargetExn = (
-  t: Output,
-  { filePath }: { readonly filePath: string }
-) => {
+export const toBuildTargetExn = (t: Output, filePath: string) => {
   const [root] = t.tree;
 
   if (root === undefined) {
@@ -71,7 +63,7 @@ export const toBuildTargetExn = (
 
   const cache = new PackageCache();
   const expanded = new Set<string>();
-  const directDeps = collect(cache, { expanded, deps: root.dependencies });
+  const directDeps = collect(cache, expanded, root.dependencies);
   const target = new BuildTarget(root.name, filePath);
 
   for (const dep of directDeps) {

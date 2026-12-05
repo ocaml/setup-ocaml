@@ -112,90 +112,43 @@ const updateUnixIndex = async (platform: environment.UnixPlatform) => {
   }
 };
 
-const msys2PackagesOfCompiler = (compiler: inputs.WindowsCompiler) => {
-  const base = ["make", "tar", "unzip", "rsync"] as const;
-
-  switch (compiler) {
-    case "mingw": {
-      return [...base, "mingw-w64-x86_64-gcc"] as const;
-    }
-
-    case "msvc": {
-      return base;
-    }
-
-    default: {
-      const unreachable: never = compiler;
-      throw new Error(`Unhandled Windows compiler: ${String(unreachable)}`);
-    }
-  }
-};
-
-const installWindows = async (
-  target: Extract<inputs.Target, { readonly platform: "windows" }>
-) => {
-  switch (target.windowsEnv) {
-    case "msys2": {
-      await exec(
-        path.win32.join(target.msys2Root, "usr", "bin", "pacman.exe"),
-        [
-          "-S",
-          "--noconfirm",
-          "--needed",
-          ...msys2PackagesOfCompiler(target.windowsCompiler),
-        ]
-      );
-      break;
-    }
-
-    case "cygwin": {
-      break;
-    }
-
-    default: {
-      const unreachable: never = target.windowsEnv;
-      throw new Error(`Unhandled Windows environment: ${String(unreachable)}`);
-    }
-  }
-};
-
 /**
  * Installs system packages required by opam for the target platform.
  *
  * @param target - Resolved host and platform setup target.
  */
 export const install = async (target: inputs.Target) => {
-  switch (target.platform) {
-    case "windows": {
-      await installWindows(target);
-      break;
-    }
+  if (target.platform === "windows") {
+    if (target.windowsEnv === "msys2") {
+      const pkgs = ["make", "tar", "unzip", "rsync"];
 
-    case "linux":
-    case "macos": {
-      if (target.runner === "self-hosted" || (await isContainer())) {
-        return;
+      if (target.windowsCompiler === "mingw") {
+        pkgs.push("mingw-w64-x86_64-gcc");
       }
 
-      try {
-        await installUnix(target.platform);
-      } catch (error) {
-        if (error instanceof Error) {
-          core.notice(
-            `System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`
-          );
-        }
-
-        await updateUnixIndex(target.platform);
-        await installUnix(target.platform);
-      }
-
-      break;
+      await exec(
+        path.win32.join(target.msys2Root, "usr", "bin", "pacman.exe"),
+        ["-S", "--noconfirm", "--needed", ...pkgs]
+      );
     }
 
-    default: {
-      const unreachable: never = target;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
+    return;
+  }
+
+  if (target.runner === "self-hosted" || (await isContainer())) {
+    return;
+  }
+
+  try {
+    await installUnix(target.platform);
+  } catch (error) {
+    if (error instanceof Error) {
+      core.notice(
+        `System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`
+      );
     }
+
+    await updateUnixIndex(target.platform);
+    await installUnix(target.platform);
   }
 };

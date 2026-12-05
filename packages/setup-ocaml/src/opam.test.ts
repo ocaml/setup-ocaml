@@ -66,7 +66,7 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).resolves.toStrictEqual({
       binaryUrl: `https://example.com/opam-2.6.1-${binarySuffix}`,
       signatureUrl: `https://example.com/opam-2.6.1-${binarySuffix}.sig`,
@@ -82,7 +82,7 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).resolves.toHaveProperty("version", "2.6.10");
   });
 
@@ -97,7 +97,7 @@ describe("opam.findLatestReleaseExn", () => {
       ]);
 
       await expect(
-        opam.findLatestReleaseExn(client, { allowPrerelease, host })
+        opam.findLatestReleaseExn(client, allowPrerelease, host)
       ).resolves.toHaveProperty("version", version);
     }
   );
@@ -106,7 +106,7 @@ describe("opam.findLatestReleaseExn", () => {
     const client = clientOfPages([[release("2.7.0"), release("2.6.1")]]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).resolves.toHaveProperty("version", "2.6.1");
   });
 
@@ -117,7 +117,7 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).resolves.toHaveProperty("version", "2.6.1");
   });
 
@@ -132,12 +132,9 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, {
-        allowPrerelease: false,
-        host: {
-          arch: "x86_64",
-          platform: "windows",
-        },
+      opam.findLatestReleaseExn(client, false, {
+        arch: "x86_64",
+        platform: "windows",
       })
     ).resolves.toStrictEqual({
       binaryUrl: "https://example.com/opam-2.6.1-x86_64-windows.exe",
@@ -153,7 +150,7 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).rejects.toThrow(
       `Failed to find the signature 'opam-2.6.2-${binarySuffix}.sig' in the opam 2.6.2 release. Refusing to install an unsigned opam binary.`
     );
@@ -163,7 +160,7 @@ describe("opam.findLatestReleaseExn", () => {
     const client = clientOfPages([[]]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).rejects.toThrow(
       "The GitHub API returned no releases for ocaml/opam. Retry the workflow and check GitHub's status if the problem persists."
     );
@@ -176,7 +173,7 @@ describe("opam.findLatestReleaseExn", () => {
     ]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).rejects.toThrow(
       "No opam release matched the built-in range '<2.7.0' (allow-prerelease-opam: false, releases received: 3). Check opam releases and your setup-ocaml version."
     );
@@ -185,9 +182,7 @@ describe("opam.findLatestReleaseExn", () => {
   it("reports the prerelease setting when no version tag matches", async () => {
     const client = clientOfPages([[release("invalid")]]);
 
-    await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: true, host })
-    ).rejects.toThrow(
+    await expect(opam.findLatestReleaseExn(client, true, host)).rejects.toThrow(
       "No opam release matched the built-in range '*' (allow-prerelease-opam: true, releases received: 1). Check opam releases and your setup-ocaml version."
     );
   });
@@ -196,7 +191,7 @@ describe("opam.findLatestReleaseExn", () => {
     const client = clientOfPages([]);
 
     await expect(
-      opam.findLatestReleaseExn(client, { allowPrerelease: false, host })
+      opam.findLatestReleaseExn(client, false, host)
     ).rejects.toMatchObject({
       message: "Not Found",
       status: 404,

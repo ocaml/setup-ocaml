@@ -38,13 +38,7 @@ const installDune = async () => {
   });
 };
 
-const manifestOfFile = async ({
-  filePath,
-  workspace,
-}: {
-  readonly filePath: string;
-  readonly workspace: string;
-}) => {
+const manifestOfFile = async (filePath: string, workspace: string) => {
   const tmpDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "setup-ocaml-opam-tree-")
   );
@@ -72,7 +66,7 @@ const manifestOfFile = async ({
 
     const relPath = path.normalize(path.relative(workspace, filePath));
 
-    return opamDetector.toBuildTargetExn(output, { filePath: relPath });
+    return opamDetector.toBuildTargetExn(output, relPath);
   } finally {
     await fs.rm(tmpDir, { force: true, recursive: true });
   }
@@ -95,7 +89,7 @@ export const run = async () => {
 
   for (const filePath of files) {
     // oxlint-disable-next-line no-await-in-loop -- run opam for one package at a time
-    snapshot.addManifest(await manifestOfFile({ filePath, workspace }));
+    snapshot.addManifest(await manifestOfFile(filePath, workspace));
   }
 
   await submitSnapshot(snapshot);

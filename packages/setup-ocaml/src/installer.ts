@@ -46,10 +46,7 @@ const exists = async (filePath: string) => {
   }
 };
 
-const inspectState = async (
-  target: inputs.Target,
-  { cacheRestored }: { readonly cacheRestored: boolean }
-) => {
+const inspectState = async (target: inputs.Target, cacheRestored: boolean) => {
   const [rootInitialized, switchInitialized] = await Promise.all([
     exists(environment.joinPath(target.platform, target.opamRoot, "config")),
     exists(
@@ -72,7 +69,7 @@ const inspectState = async (
 
 const planOfState = (
   { cacheRestored, rootInitialized, switchInitialized }: State,
-  { repos }: { readonly repos: inputs.Repositories }
+  repos: inputs.Repositories
 ) => {
   if (cacheRestored) {
     return {
@@ -90,105 +87,7 @@ const planOfState = (
   } satisfies Plan;
 };
 
-const configureWindowsBeforeCache = async (
-  target: Extract<inputs.Target, { readonly platform: "windows" }>
-) => {
-  core.exportVariable("HOME", target.userProfile);
-  core.exportVariable("MSYS", "winsymlinks:native");
-
-  switch (target.windowsEnv) {
-    case "cygwin": {
-      core.exportVariable("CYGWIN", "winsymlinks:native");
-      break;
-    }
-
-    case "msys2": {
-      break;
-    }
-
-    default: {
-      const unreachable: never = target.windowsEnv;
-      throw new Error(`Unhandled Windows environment: ${String(unreachable)}`);
-    }
-  }
-
-  await core.group("Configuring Windows symlink settings", async () => {
-    await exec("fsutil", ["behavior", "query", "SymlinkEvaluation"]);
-    await exec("fsutil", [
-      "behavior",
-      "set",
-      "symlinkEvaluation",
-      "R2L:1",
-      "R2R:1",
-    ]);
-    await exec("fsutil", ["behavior", "query", "SymlinkEvaluation"]);
-  });
-};
-
-const configurePlatformBeforeCache = async (target: inputs.Target) => {
-  switch (target.platform) {
-    case "windows": {
-      await configureWindowsBeforeCache(target);
-      break;
-    }
-
-    case "linux":
-    case "macos": {
-      break;
-    }
-
-    default: {
-      const unreachable: never = target;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
-  }
-};
-
-const configureWindowsAfterSetup = async (
-  target: Extract<inputs.Target, { readonly platform: "windows" }>
-) => {
-  switch (target.windowsEnv) {
-    case "cygwin": {
-      await fs.writeFile(target.cygwinBashEnv, "set -o igncr");
-      core.exportVariable("BASH_ENV", target.cygwinBashEnv);
-      core.addPath(target.cygwinRootBin);
-      break;
-    }
-
-    case "msys2": {
-      break;
-    }
-
-    default: {
-      const unreachable: never = target.windowsEnv;
-      throw new Error(`Unhandled Windows environment: ${String(unreachable)}`);
-    }
-  }
-};
-
-const configurePlatformAfterSetup = async (target: inputs.Target) => {
-  switch (target.platform) {
-    case "windows": {
-      await configureWindowsAfterSetup(target);
-      break;
-    }
-
-    case "linux":
-    case "macos": {
-      break;
-    }
-
-    default: {
-      const unreachable: never = target;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
-  }
-};
-
-const syncRepositories = async (
-  sync: RepoSync,
-  { repos }: { readonly repos: inputs.Repositories }
-) => {
+const syncRepositories = async (sync: RepoSync, repos: inputs.Repositories) => {
   switch (sync) {
     case "add-remaining": {
       await opam.addRepositories(repos.slice(1));
@@ -213,103 +112,6 @@ const syncRepositories = async (
   }
 };
 
-const restoreOpamCacheIfEnabled = async (
-  target: inputs.Target,
-  {
-    cacheClient,
-    cacheConfig,
-    compiler,
-    opamVersion,
-    repos,
-  }: {
-    readonly cacheClient: cache.Backend;
-    readonly cacheConfig: inputs.T["cache"];
-    readonly compiler: string;
-    readonly opamVersion: string;
-    readonly repos: inputs.Repositories;
-  }
-) => {
-  switch (cacheConfig.kind) {
-    case "disabled": {
-      return null;
-    }
-
-    case "enabled": {
-      return await cache.restoreOpam(target, {
-        compiler,
-        opamVersion,
-        repos,
-        client: cacheClient,
-        prefix: cacheConfig.prefix,
-      });
-    }
-
-    default: {
-      const unreachable: never = cacheConfig;
-      throw new Error(`Unhandled cache config: ${String(unreachable)}`);
-    }
-  }
-};
-
-const setupDuneCacheIfEnabled = async (
-  target: inputs.Target,
-  {
-    cacheClient,
-    cacheConfig,
-    compiler,
-  }: {
-    readonly cacheClient: cache.Backend;
-    readonly cacheConfig: inputs.T["cache"];
-    readonly compiler: string;
-  }
-) => {
-  switch (cacheConfig.kind) {
-    case "disabled": {
-      break;
-    }
-
-    case "enabled": {
-      if (!cacheConfig.dune) {
-        break;
-      }
-
-      await cache.restoreDune(target, {
-        compiler,
-        client: cacheClient,
-        prefix: cacheConfig.prefix,
-      });
-      await dune.install();
-      core.exportVariable("DUNE_CACHE_ROOT", target.duneCacheRoot);
-      break;
-    }
-
-    default: {
-      const unreachable: never = cacheConfig;
-      throw new Error(`Unhandled cache config: ${String(unreachable)}`);
-    }
-  }
-};
-
-const pinLocalPackagesIfEnabled = async (pinConfig: inputs.T["opamPin"]) => {
-  switch (pinConfig.kind) {
-    case "disabled": {
-      break;
-    }
-
-    case "enabled": {
-      const globber = await glob.create(pinConfig.localPackages);
-      const files = await globber.glob();
-      await opam.pin(files);
-      break;
-    }
-
-    default: {
-      const unreachable: never = pinConfig;
-      throw new Error(`Unhandled pin config: ${String(unreachable)}`);
-    }
-  }
-};
-
 /**
  * Sets up opam and the requested compiler, and restores caches when they are enabled.
  *
@@ -324,10 +126,7 @@ export const run = async (
   const client = githubClient.create(config.githubToken);
 
   const [release, compiler] = await Promise.all([
-    opam.findLatestReleaseExn(client, {
-      allowPrerelease: config.allowPrereleaseOpam,
-      host: target,
-    }),
+    opam.findLatestReleaseExn(client, config.allowPrereleaseOpam, target),
     version.resolveExn(client, config.ocamlCompiler),
   ]);
 
@@ -346,41 +145,77 @@ export const run = async (
   core.exportVariable("OPAMSOLVERTIMEOUT", solverTimeout);
   core.exportVariable("OPAMYES", 1);
 
-  await configurePlatformBeforeCache(target);
+  if (target.platform === "windows") {
+    core.exportVariable("HOME", target.userProfile);
+    core.exportVariable("MSYS", "winsymlinks:native");
 
-  const opamCache = await restoreOpamCacheIfEnabled(target, {
-    cacheClient,
-    compiler,
-    cacheConfig: config.cache,
-    opamVersion: release.version,
-    repos: config.opamRepositories,
-  });
+    if (target.windowsEnv === "cygwin") {
+      core.exportVariable("CYGWIN", "winsymlinks:native");
+    }
 
-  const state = await inspectState(target, {
-    cacheRestored: opamCache !== null && opamCache.hit !== null,
-  });
+    await core.group("Configuring Windows symlink settings", async () => {
+      await exec("fsutil", ["behavior", "query", "SymlinkEvaluation"]);
+      await exec("fsutil", [
+        "behavior",
+        "set",
+        "symlinkEvaluation",
+        "R2L:1",
+        "R2R:1",
+      ]);
+      await exec("fsutil", ["behavior", "query", "SymlinkEvaluation"]);
+    });
+  }
 
-  const plan = planOfState(state, { repos: config.opamRepositories });
+  const opamCache =
+    config.cache.kind === "enabled"
+      ? await cache.restoreOpam({
+          compiler,
+          target,
+          client: cacheClient,
+          opamVersion: release.version,
+          prefix: config.cache.prefix,
+          repos: config.opamRepositories,
+        })
+      : null;
 
-  await opam.setup(target, { release, initialRepo: plan.initialRepo });
-  await configurePlatformAfterSetup(target);
-  await syncRepositories(plan.repoSync, { repos: config.opamRepositories });
+  const state = await inspectState(
+    target,
+    opamCache !== null && opamCache.hit !== null
+  );
+
+  const plan = planOfState(state, config.opamRepositories);
+
+  await opam.setup(target, release, plan.initialRepo);
+
+  if (target.platform === "windows" && target.windowsEnv === "cygwin") {
+    await fs.writeFile(target.cygwinBashEnv, "set -o igncr");
+    core.exportVariable("BASH_ENV", target.cygwinBashEnv);
+    core.addPath(target.cygwinRootBin);
+  }
+
+  await syncRepositories(plan.repoSync, config.opamRepositories);
 
   if (plan.createSwitch) {
-    await opam.installCompiler(target, { compiler });
+    await opam.installCompiler(target, compiler);
 
     if (opamCache !== null) {
-      await cache.saveOpam(opamCache.spec, { client: cacheClient });
+      await cache.saveOpam(opamCache.spec, cacheClient);
     }
   }
 
-  await setupDuneCacheIfEnabled(target, {
-    cacheClient,
-    compiler,
-    cacheConfig: config.cache,
-  });
+  if (config.cache.kind === "enabled" && config.cache.dune) {
+    await cache.restoreDune(target, config.cache.prefix, compiler, cacheClient);
+    await dune.install();
+    core.exportVariable("DUNE_CACHE_ROOT", target.duneCacheRoot);
+  }
 
   core.exportVariable("CLICOLOR_FORCE", "1");
-  await pinLocalPackagesIfEnabled(config.opamPin);
+
+  if (config.opamPin.kind === "enabled") {
+    const globber = await glob.create(config.opamPin.localPackages);
+    const files = await globber.glob();
+    await opam.pin(files);
+  }
+
   await exec("opam", ["config", "report"]);
 };

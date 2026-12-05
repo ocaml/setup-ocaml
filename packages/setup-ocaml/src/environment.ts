@@ -116,23 +116,10 @@ const runnerOfEnvExn = (env: Runtime["env"]) => {
  * @param segments - Path segments to join.
  * @returns The joined path.
  */
-export const joinPath = (targetPlatform: Platform, ...segments: string[]) => {
-  switch (targetPlatform) {
-    case "windows": {
-      return path.win32.join(...segments);
-    }
-
-    case "linux":
-    case "macos": {
-      return path.posix.join(...segments);
-    }
-
-    default: {
-      const unreachable: never = targetPlatform;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
-  }
-};
+export const joinPath = (targetPlatform: Platform, ...segments: string[]) =>
+  targetPlatform === "windows"
+    ? path.win32.join(...segments)
+    : path.posix.join(...segments);
 
 /**
  * Detects the host platform, architecture, runner environment, and tool paths.
@@ -147,56 +134,46 @@ export const current = () => {
   const workspace = nonEmpty(rt.env.GITHUB_WORKSPACE) ?? rt.cwd;
   const xdgCacheHome = nonEmpty(rt.env.XDG_CACHE_HOME);
 
-  switch (hostPlatform) {
-    case "windows": {
-      const msys2Root = path.win32.join("C:", "msys64");
-      const opamRoot = path.win32.join("C:", ".opam");
-      const cygwinRoot = path.win32.join(opamRoot, ".cygwin", "root");
-      const cygwinBashEnv = path.win32.join(cygwinRoot, "bash_env");
-      const cygwinRootBin = path.win32.join(cygwinRoot, "bin");
-      const userProfile = nonEmpty(rt.env.USERPROFILE) ?? rt.homedir;
+  if (hostPlatform === "windows") {
+    const msys2Root = path.win32.join("C:", "msys64");
+    const opamRoot = path.win32.join("C:", ".opam");
+    const cygwinRoot = path.win32.join(opamRoot, ".cygwin", "root");
+    const cygwinBashEnv = path.win32.join(cygwinRoot, "bash_env");
+    const cygwinRootBin = path.win32.join(cygwinRoot, "bin");
+    const userProfile = nonEmpty(rt.env.USERPROFILE) ?? rt.homedir;
 
-      const duneCacheRoot =
-        xdgCacheHome === undefined
-          ? path.win32.join("C:", "dune")
-          : path.win32.join(xdgCacheHome, "dune");
+    const duneCacheRoot =
+      xdgCacheHome === undefined
+        ? path.win32.join("C:", "dune")
+        : path.win32.join(xdgCacheHome, "dune");
 
-      return {
-        cygwinBashEnv,
-        cygwinRootBin,
-        duneCacheRoot,
-        msys2Root,
-        opamRoot,
-        userProfile,
-        workspace,
-        arch: hostArch,
-        platform: hostPlatform,
-        runner: hostRunner,
-      } satisfies T;
-    }
-
-    case "linux":
-    case "macos": {
-      const opamRoot = path.posix.join(rt.homedir, ".opam");
-
-      const duneCacheRoot =
-        xdgCacheHome === undefined
-          ? path.posix.join(rt.homedir, ".cache", "dune")
-          : path.posix.join(xdgCacheHome, "dune");
-
-      return {
-        duneCacheRoot,
-        opamRoot,
-        workspace,
-        arch: hostArch,
-        platform: hostPlatform,
-        runner: hostRunner,
-      } satisfies T;
-    }
-
-    default: {
-      const unreachable: never = hostPlatform;
-      throw new Error(`Unhandled platform: ${String(unreachable)}`);
-    }
+    return {
+      cygwinBashEnv,
+      cygwinRootBin,
+      duneCacheRoot,
+      msys2Root,
+      opamRoot,
+      userProfile,
+      workspace,
+      arch: hostArch,
+      platform: hostPlatform,
+      runner: hostRunner,
+    } satisfies T;
   }
+
+  const opamRoot = path.posix.join(rt.homedir, ".opam");
+
+  const duneCacheRoot =
+    xdgCacheHome === undefined
+      ? path.posix.join(rt.homedir, ".cache", "dune")
+      : path.posix.join(xdgCacheHome, "dune");
+
+  return {
+    duneCacheRoot,
+    opamRoot,
+    workspace,
+    arch: hostArch,
+    platform: hostPlatform,
+    runner: hostRunner,
+  } satisfies T;
 };

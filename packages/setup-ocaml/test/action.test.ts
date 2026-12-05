@@ -488,7 +488,7 @@ describe("setup-ocaml action", () => {
     process.env.PATH = `${path.join(toolCache, "opam", "2.6.1", arch)}${path.delimiter}${process.env.PATH ?? ""}`;
     process.env["STATE_dune-cache-key"] = "v3-setup-ocaml-dune-key";
 
-    await dune.post(environment.current(), { cacheClient: recordingCache });
+    await dune.post(environment.current(), recordingCache);
     flushStdout();
 
     expect(normalise([...githubRequests.toSorted(), ...transcript].join("\n")))
@@ -505,7 +505,7 @@ describe("setup-ocaml action", () => {
     githubRequests.length = 0;
     transcript.length = 0;
 
-    await dune.post(environment.current(), { cacheClient: recordingCache });
+    await dune.post(environment.current(), recordingCache);
     flushStdout();
 
     expect([...githubRequests, ...transcript]).toStrictEqual([]);

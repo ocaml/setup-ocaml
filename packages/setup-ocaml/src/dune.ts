@@ -47,11 +47,11 @@ const trimCache = async (client: githubClient.T) => {
  * Trims and saves the Dune cache when the main step recorded a cache key.
  *
  * @param host - Host environment supplying the Dune cache directory.
- * @param options - Optional cache client override.
+ * @param cacheClient - Cache client. Production uses the GitHub Actions cache.
  */
 export const post = async (
   host: Pick<environment.T, "duneCacheRoot">,
-  { cacheClient }: { readonly cacheClient?: cache.Backend } = {}
+  cacheClient?: cache.Backend
 ) => {
   const key = core.getState(cache.duneKeyState);
 
@@ -61,5 +61,5 @@ export const post = async (
 
   const client = githubClient.create(core.getInput("github-token"));
   await trimCache(client);
-  await cache.saveDune(host, { key, client: cacheClient });
+  await cache.saveDune(host, key, cacheClient);
 };
