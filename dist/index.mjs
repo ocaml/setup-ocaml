@@ -1,16 +1,23 @@
-import { A as group, B as __commonJSMin, C as addPath, D as getBooleanInput, E as exportVariable, F as getExecOutput, H as __toESM, I as cp, L as mkdirP, M as isDebug, N as notice, O as getInput, P as exec, R as rmRF, S as string, T as error, V as __require, _ as MSYS2_ROOT, a as restoreDuneCache, b as RUNNER_ENVIRONMENT, c as saveOpamCache, d as create, f as ARCHITECTURE, g as GITHUB_WORKSPACE, h as DUNE_CACHE_ROOT, j as info, l as toMsysPath, m as CYGWIN_ROOT_BIN, n as installDune, o as restoreOpamCache, p as CYGWIN_BASH_ENV, t as createOctokit, u as require_semver, v as OPAM_ROOT, w as debug, x as record, y as PLATFORM, z as HttpClient } from "./github-client.mjs";
-import * as process$2 from "node:process";
-import * as os$3 from "os";
+import * as process$1 from "node:process";
+import * as os$1 from "os";
 import * as crypto from "crypto";
-import * as fs$2 from "fs";
-import * as path$1 from "path";
-import { ok } from "assert";
+import * as fs$1 from "fs";
+import * as path from "path";
+import { A as rmRF, C as info, D as getExecOutput, E as exec, M as __commonJSMin, O as cp, P as __toESM, S as group, T as notice, _ as debug, a as restoreOpam, b as getBooleanInput, c as cache_exports, d as current, f as joinPath, g as addPath, h as string, i as restoreDune, j as HttpClient, k as mkdirP, l as require_semver, m as record, o as saveOpam, p as _enum, r as create, s as toMsys, t as install$1, u as create$1, v as error, w as isDebug, x as getInput, y as exportVariable } from "./dune.mjs";
+import { Buffer } from "node:buffer";
 import * as util from "util";
-import * as os$2 from "node:os";
-import path from "node:path";
-import { promises as promises$1 } from "node:fs";
+import path$1 from "node:path";
+import * as os from "node:os";
+import { ok } from "assert";
+import * as fs from "node:fs/promises";
 import * as stream from "stream";
-import * as fs$1 from "node:fs/promises";
+import { createRequire as __createRequire } from "node:module";
+
+function __require() {
+	const require = __createRequire(import.meta.url);
+	__require = () => require;
+	return require;
+}
 
 // node_modules/yaml/dist/nodes/identity.js
 var require_identity = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -1475,7 +1482,7 @@ var require_stringifyPair = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/log.js
 var require_log = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
@@ -2231,7 +2238,7 @@ var require_schema$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/schema/yaml-1.1/binary.js
 var require_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_buffer = __require("buffer");
+	var node_buffer = (/* @__PURE__ */ __require())("buffer");
 	var Scalar = require_Scalar();
 	var stringifyString = require_stringifyString();
 	const binary = {
@@ -4412,7 +4419,7 @@ var require_compose_doc = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/compose/composer.js
 var require_composer = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -5678,7 +5685,7 @@ var require_line_counter = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // node_modules/yaml/dist/parse/parser.js
 var require_parser = /* @__PURE__ */ __commonJSMin(((exports) => {
-	var node_process = __require("process");
+	var node_process = (/* @__PURE__ */ __require())("process");
 	var cst = require_cst();
 	var lexer = require_lexer();
 	function includesToken(list, type) {
@@ -6681,49 +6688,71 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports) => {
 
 // src/inputs.ts
 var import_dist = /* @__PURE__ */ __toESM(require_dist(), 1);
-const OpamRepositories = record(string(), string());
-const SANDBOXING_SUPPORTED = PLATFORM !== "windows";
-const parseOpamRepositories = (input) => {
-	const parsed = OpamRepositories.safeParse(import_dist.parse(input, { schema: "failsafe" }));
+const repositoriesSchema = record(string(), string());
+const windowsEnvSchema = _enum(["cygwin", "msys2"]);
+const windowsCompilerSchema = _enum(["mingw", "msvc"]);
+const repositoriesOfYamlExn = (raw) => {
+	const parsed = repositoriesSchema.safeParse(import_dist.parse(raw, { schema: "failsafe" }));
 	if (!parsed.success) throw new Error("opam-repositories input must be a YAML mapping of name: URL pairs", { cause: parsed.error });
-	const entries = Object.entries(parsed.data);
-	if (entries.length === 0) throw new Error("opam-repositories input must not be empty");
-	return entries.toReversed();
+	const [lowest, ...rest] = Object.entries(parsed.data).toReversed();
+	if (lowest === void 0) throw new Error("opam-repositories input must not be empty");
+	return [lowest, ...rest];
 };
-const parseWindowsEnvironment = (input) => {
-	const value = input.toLowerCase();
-	if (value !== "cygwin" && value !== "msys2") throw new Error(`Invalid windows-environment value '${value}'. Supported values: cygwin, msys2`);
-	return value;
+const enumOfStringExn = (name, raw, schema) => {
+	const value = raw.toLowerCase();
+	const parsed = schema.safeParse(value);
+	if (!parsed.success) throw new Error(`Invalid ${name} value '${value}'. Supported values: ${schema.options.join(", ")}`);
+	return parsed.data;
 };
-const parseWindowsCompiler = (input) => {
-	const value = input.toLowerCase();
-	if (value !== "mingw" && value !== "msvc") throw new Error(`Invalid windows-compiler value '${value}'. Supported values: mingw, msvc`);
-	return value;
-};
-const readInputs = () => {
+/**
+* Reads and validates the setup-ocaml action inputs from the environment.
+*
+* @param platform - Target host platform used to decide whether sandboxing applies.
+* @returns The parsed action inputs.
+*/
+const ofEnvExn = (platform = current().platform) => {
 	const ocamlCompiler = getInput("ocaml-compiler", { required: true });
-	const opamRepositoriesLowestPriorityFirst = parseOpamRepositories(getInput("opam-repositories"));
-	const opamPin = getBooleanInput("opam-pin");
-	const opamLocalPackages = getInput("opam-local-packages");
-	const opamDisableSandboxing = SANDBOXING_SUPPORTED && getBooleanInput("opam-disable-sandboxing");
-	const cache = getBooleanInput("cache");
-	const duneCache = cache && getBooleanInput("dune-cache");
-	const cachePrefix = getInput("cache-prefix");
-	const windowsEnvironment = parseWindowsEnvironment(getInput("windows-environment"));
-	const windowsCompiler = parseWindowsCompiler(getInput("windows-compiler"));
+	const opamRepositories = repositoriesOfYamlExn(getInput("opam-repositories"));
+	const opamPin = getBooleanInput("opam-pin") ? {
+		kind: "enabled",
+		localPackages: getInput("opam-local-packages")
+	} : { kind: "disabled" };
+	const opamDisableSandboxing = platform !== "windows" && getBooleanInput("opam-disable-sandboxing");
+	const cache = getBooleanInput("cache") ? {
+		dune: getBooleanInput("dune-cache"),
+		kind: "enabled",
+		prefix: getInput("cache-prefix")
+	} : { kind: "disabled" };
+	const windowsEnv = enumOfStringExn("windows-environment", getInput("windows-environment"), windowsEnvSchema);
+	const windowsCompiler = enumOfStringExn("windows-compiler", getInput("windows-compiler"), windowsCompilerSchema);
 	return {
 		allowPrereleaseOpam: getBooleanInput("allow-prerelease-opam"),
 		cache,
-		cachePrefix,
-		duneCache,
 		githubToken: getInput("github-token"),
 		ocamlCompiler,
 		opamDisableSandboxing,
-		opamLocalPackages,
 		opamPin,
-		opamRepositoriesLowestPriorityFirst,
+		opamRepositories,
 		windowsCompiler,
-		windowsEnvironment
+		windowsEnv
+	};
+};
+/**
+* Combines the parsed inputs with the detected host environment into a setup target.
+*
+* @param t - Parsed action inputs.
+* @param host - Detected host environment.
+* @returns The platform-narrowed setup target.
+*/
+const toTarget = (t, host) => {
+	if (host.platform === "windows") return {
+		...host,
+		windowsCompiler: t.windowsCompiler,
+		windowsEnv: t.windowsEnv
+	};
+	return {
+		...host,
+		disableSandboxing: t.opamDisableSandboxing
 	};
 };
 
@@ -6873,8 +6902,8 @@ const userAgent = "actions/tool-cache";
 */
 function downloadTool(url, dest, auth, headers) {
 	return __awaiter(this, void 0, void 0, function* () {
-		dest = dest || path$1.join(_getTempDirectory(), crypto.randomUUID());
-		yield mkdirP(path$1.dirname(dest));
+		dest = dest || path.join(_getTempDirectory(), crypto.randomUUID());
+		yield mkdirP(path.dirname(dest));
 		debug(`Downloading ${url}`);
 		debug(`Destination ${dest}`);
 		const maxAttempts = 3;
@@ -6892,7 +6921,7 @@ function downloadTool(url, dest, auth, headers) {
 }
 function downloadToolAttempt(url, dest, auth, headers) {
 	return __awaiter(this, void 0, void 0, function* () {
-		if (fs$2.existsSync(dest)) throw new Error(`Destination file path ${dest} already exists`);
+		if (fs$1.existsSync(dest)) throw new Error(`Destination file path ${dest} already exists`);
 		const http = new HttpClient(userAgent, [], { allowRetries: false });
 		if (auth) {
 			debug("set auth");
@@ -6909,7 +6938,7 @@ function downloadToolAttempt(url, dest, auth, headers) {
 		const readStream = _getGlobal("TEST_DOWNLOAD_TOOL_RESPONSE_MESSAGE_FACTORY", () => response.message)();
 		let succeeded = false;
 		try {
-			yield pipeline(readStream, fs$2.createWriteStream(dest));
+			yield pipeline(readStream, fs$1.createWriteStream(dest));
 			debug("download complete");
 			succeeded = true;
 			return dest;
@@ -6938,12 +6967,12 @@ function downloadToolAttempt(url, dest, auth, headers) {
 function cacheFile(sourceFile, targetFile, tool, version, arch) {
 	return __awaiter(this, void 0, void 0, function* () {
 		version = import_semver.clean(version) || version;
-		arch = arch || os$3.arch();
+		arch = arch || os$1.arch();
 		debug(`Caching tool ${tool} ${version} ${arch}`);
 		debug(`source file: ${sourceFile}`);
-		if (!fs$2.statSync(sourceFile).isFile()) throw new Error("sourceFile is not a file");
+		if (!fs$1.statSync(sourceFile).isFile()) throw new Error("sourceFile is not a file");
 		const destFolder = yield _createToolPath(tool, version, arch);
-		const destPath = path$1.join(destFolder, targetFile);
+		const destPath = path.join(destFolder, targetFile);
 		debug(`destination file ${destPath}`);
 		yield cp(sourceFile, destPath);
 		_completeToolPath(tool, version, arch);
@@ -6960,14 +6989,14 @@ function cacheFile(sourceFile, targetFile, tool, version, arch) {
 function find(toolName, versionSpec, arch) {
 	if (!toolName) throw new Error("toolName parameter is required");
 	if (!versionSpec) throw new Error("versionSpec parameter is required");
-	arch = arch || os$3.arch();
+	arch = arch || os$1.arch();
 	if (!isExplicitVersion(versionSpec)) versionSpec = evaluateVersions(findAllVersions(toolName, arch), versionSpec);
 	let toolPath = "";
 	if (versionSpec) {
 		versionSpec = import_semver.clean(versionSpec) || "";
-		const cachePath = path$1.join(_getCacheDirectory(), toolName, versionSpec, arch);
+		const cachePath = path.join(_getCacheDirectory(), toolName, versionSpec, arch);
 		debug(`checking cache: ${cachePath}`);
-		if (fs$2.existsSync(cachePath) && fs$2.existsSync(`${cachePath}.complete`)) {
+		if (fs$1.existsSync(cachePath) && fs$1.existsSync(`${cachePath}.complete`)) {
 			debug(`Found tool in cache ${toolName} ${versionSpec} ${arch}`);
 			toolPath = cachePath;
 		} else debug("not found");
@@ -6982,20 +7011,20 @@ function find(toolName, versionSpec, arch) {
 */
 function findAllVersions(toolName, arch) {
 	const versions = [];
-	arch = arch || os$3.arch();
-	const toolPath = path$1.join(_getCacheDirectory(), toolName);
-	if (fs$2.existsSync(toolPath)) {
-		const children = fs$2.readdirSync(toolPath);
+	arch = arch || os$1.arch();
+	const toolPath = path.join(_getCacheDirectory(), toolName);
+	if (fs$1.existsSync(toolPath)) {
+		const children = fs$1.readdirSync(toolPath);
 		for (const child of children) if (isExplicitVersion(child)) {
-			const fullPath = path$1.join(toolPath, child, arch || "");
-			if (fs$2.existsSync(fullPath) && fs$2.existsSync(`${fullPath}.complete`)) versions.push(child);
+			const fullPath = path.join(toolPath, child, arch || "");
+			if (fs$1.existsSync(fullPath) && fs$1.existsSync(`${fullPath}.complete`)) versions.push(child);
 		}
 	}
 	return versions;
 }
 function _createToolPath(tool, version, arch) {
 	return __awaiter(this, void 0, void 0, function* () {
-		const folderPath = path$1.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "");
+		const folderPath = path.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "");
 		debug(`destination ${folderPath}`);
 		const markerPath = `${folderPath}.complete`;
 		yield rmRF(folderPath);
@@ -7005,8 +7034,8 @@ function _createToolPath(tool, version, arch) {
 	});
 }
 function _completeToolPath(tool, version, arch) {
-	const markerPath = `${path$1.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "")}.complete`;
-	fs$2.writeFileSync(markerPath, "");
+	const markerPath = `${path.join(_getCacheDirectory(), tool, import_semver.clean(version) || version, arch || "")}.complete`;
+	fs$1.writeFileSync(markerPath, "");
 	debug("finished caching tool");
 }
 /**
@@ -7070,43 +7099,39 @@ function _getGlobal(key, defaultValue) {
 }
 
 // src/system-packages.ts
-const retrieveInstallableAptPackages = async (packages) => {
-	const output = await getExecOutput("apt-cache", [
+const findInstallableApt = async (pkgs) => {
+	const { stdout } = await getExecOutput("apt-cache", [
 		"show",
 		"--no-all-versions",
-		...packages
+		...pkgs
 	]);
-	const installablePackages = new Set(output.stdout.split("\n").filter((line) => line.startsWith("Package: ")).map((line) => line.slice(9)));
-	return packages.filter((packageName) => installablePackages.has(packageName));
+	const available = new Set(stdout.split("\n").filter((line) => line.startsWith("Package: ")).map((line) => line.slice(9).trim()));
+	return pkgs.filter((pkg) => available.has(pkg));
 };
-const skipPackageManagement = async () => {
-	let isContainerRunner = false;
+const isContainer = async () => {
 	try {
-		await fs$1.access("/.dockerenv", fs$1.constants.R_OK);
-		isContainerRunner = true;
+		await fs.access("/.dockerenv", fs.constants.R_OK);
+		return true;
 	} catch {
-		isContainerRunner = false;
+		return false;
 	}
-	return RUNNER_ENVIRONMENT === "self-hosted" || isContainerRunner;
+};
+const execBestEffort = async (command, args, options) => {
+	try {
+		await exec(command, args, options);
+	} catch (error) {
+		if (error instanceof Error) info(error.message);
+	}
 };
 const disableManDbAutoUpdate = async () => {
-	try {
-		await exec("sudo", ["debconf-communicate"], { input: Buffer.from("set man-db/auto-update false") });
-	} catch (error) {
-		if (error instanceof Error) info(error.message);
-	}
-	try {
-		await exec("sudo", ["dpkg-reconfigure", "man-db"]);
-	} catch (error) {
-		if (error instanceof Error) info(error.message);
-	}
+	await execBestEffort("sudo", ["debconf-communicate"], { input: Buffer.from("set man-db/auto-update false") });
+	await execBestEffort("sudo", ["dpkg-reconfigure", "man-db"]);
 };
-const installUnixSystemPackages = async (platform) => {
-	if (await skipPackageManagement()) return;
+const installUnix = async (platform) => {
 	switch (platform) {
 		case "linux": {
 			await disableManDbAutoUpdate();
-			const optionalDependencies = await retrieveInstallableAptPackages([
+			const optional = await findInstallableApt([
 				"darcs",
 				"g++-multilib",
 				"gcc-multilib",
@@ -7119,7 +7144,7 @@ const installUnixSystemPackages = async (platform) => {
 				"bubblewrap",
 				"musl-tools",
 				"rsync",
-				...optionalDependencies
+				...optional
 			]);
 			break;
 		}
@@ -7133,23 +7158,7 @@ const installUnixSystemPackages = async (platform) => {
 		default: throw new Error(`Unhandled platform: ${String(platform)}`);
 	}
 };
-const installMsys2Packages = async (windowsCompiler) => {
-	const packages = [
-		"make",
-		"tar",
-		"unzip",
-		"rsync"
-	];
-	if (windowsCompiler === "mingw") packages.push("mingw-w64-x86_64-gcc");
-	await exec(path.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
-		"-S",
-		"--noconfirm",
-		"--needed",
-		...packages
-	]);
-};
-const updateUnixPackageIndexFiles = async (platform) => {
-	if (await skipPackageManagement()) return;
+const updateUnixIndex = async (platform) => {
 	switch (platform) {
 		case "linux":
 			await exec("sudo", ["apt-get", "update"]);
@@ -7160,16 +7169,53 @@ const updateUnixPackageIndexFiles = async (platform) => {
 		default: throw new Error(`Unhandled platform: ${String(platform)}`);
 	}
 };
+/**
+* Installs system packages required by opam for the target platform.
+*
+* @param target - Resolved host and platform setup target.
+*/
+const install = async (target) => {
+	if (target.platform === "windows") {
+		if (target.windowsEnv === "msys2") {
+			const pkgs = [
+				"make",
+				"tar",
+				"unzip",
+				"rsync"
+			];
+			if (target.windowsCompiler === "mingw") pkgs.push("mingw-w64-x86_64-gcc");
+			await exec(path$1.win32.join(target.msys2Root, "usr", "bin", "pacman.exe"), [
+				"-S",
+				"--noconfirm",
+				"--needed",
+				...pkgs
+			]);
+		}
+		return;
+	}
+	if (target.runner === "self-hosted" || await isContainer()) return;
+	try {
+		await installUnix(target.platform);
+	} catch (error) {
+		if (error instanceof Error) notice(`System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`);
+		await updateUnixIndex(target.platform);
+		await installUnix(target.platform);
+	}
+};
 
 // src/opam.ts
-const OPAM_STABLE_VERSION_RANGE = "<2.7.0";
-const EXECUTABLE_PERMISSION = 493;
-const OPAM_DEV_PUBLIC_KEY_URL = "https://opam.ocaml.org/opam-dev-pubkey.pgp";
-const OPAM_DEV_PUBLIC_KEY_FINGERPRINT = "92C526AE50DF39470EB2911BED4CF1CA67CBAA92";
-const toGpgPath = (filePath) => PLATFORM === "windows" ? toMsysPath(filePath) : filePath;
-const verifyOpamSignature = async (binaryPath, signaturePath, publicKeyPath) => {
-	const gpgHome = await promises$1.mkdtemp(path.join(os$2.tmpdir(), "setup-ocaml-gpg-"));
-	const gpg = PLATFORM === "windows" ? path.join(MSYS2_ROOT, "usr", "bin", "gpg.exe") : "gpg";
+const stableVersionRange = "<2.7.0";
+const executableMode = 448;
+const allSwitchesFlag = "--all-switches";
+const devPublicKeyUrl = "https://opam.ocaml.org/opam-dev-pubkey.pgp";
+const devPublicKeyFingerprint = "92C526AE50DF39470EB2911BED4CF1CA67CBAA92";
+const findValidSigFingerprint = (stdout) => {
+	return stdout.split(/\r?\n/u).find((entry) => entry.startsWith("[GNUPG:] VALIDSIG "))?.trim().split(/\s+/u).at(-1) ?? null;
+};
+const verifySignatureExn = async (target, binaryPath, signaturePath, publicKeyPath) => {
+	const gpgHome = await fs.mkdtemp(path$1.join(os.tmpdir(), "setup-ocaml-gpg-"));
+	const gpg = target.platform === "windows" ? path$1.win32.join(target.msys2Root, "usr", "bin", "gpg.exe") : "gpg";
+	const toGpgPath = (filePath) => target.platform === "windows" ? toMsys(filePath) : filePath;
 	try {
 		await exec(gpg, [
 			"--batch",
@@ -7178,7 +7224,7 @@ const verifyOpamSignature = async (binaryPath, signaturePath, publicKeyPath) => 
 			"--import",
 			toGpgPath(publicKeyPath)
 		]);
-		if ((await getExecOutput(gpg, [
+		const { stdout } = await getExecOutput(gpg, [
 			"--batch",
 			"--homedir",
 			toGpgPath(gpgHome),
@@ -7187,165 +7233,189 @@ const verifyOpamSignature = async (binaryPath, signaturePath, publicKeyPath) => 
 			"--verify",
 			toGpgPath(signaturePath),
 			toGpgPath(binaryPath)
-		], { silent: true })).stdout.split("\n").find((line) => line.startsWith("[GNUPG:] VALIDSIG "))?.split(" ").at(-1) !== OPAM_DEV_PUBLIC_KEY_FINGERPRINT) throw new Error(`The opam binary was not signed by the expected key '${OPAM_DEV_PUBLIC_KEY_FINGERPRINT}'.`);
-		info(`Verified opam signature with key ${OPAM_DEV_PUBLIC_KEY_FINGERPRINT}`);
+		], { silent: true });
+		if (findValidSigFingerprint(stdout) !== devPublicKeyFingerprint) throw new Error(`The opam binary was not signed by the expected key '${devPublicKeyFingerprint}'.`);
+		info(`Verified opam signature with key ${devPublicKeyFingerprint}`);
 	} finally {
-		await promises$1.rm(gpgHome, {
+		await fs.rm(gpgHome, {
 			force: true,
 			recursive: true
 		});
 	}
 };
-const findLatestOpamRelease = async (octokit, allowPrerelease) => {
-	const semverRange = allowPrerelease ? "*" : OPAM_STABLE_VERSION_RANGE;
-	const data = await octokit.paginate(octokit.rest.repos.listReleases, {
+/**
+* Selects the newest opam release that has a signed binary for this runner. A newer match without a signature throws.
+*
+* @param client - GitHub client used to list ocaml/opam releases.
+* @param allowPrerelease - When true, any release is eligible, including pre-releases. When false, only stable releases before 2.7.0 are eligible.
+* @param host - Target host platform and architecture.
+* @returns The selected opam version and its binary and signature URLs.
+*/
+const findLatestReleaseExn = async (client, allowPrerelease, host) => {
+	const range = allowPrerelease ? "*" : stableVersionRange;
+	const data = await client.paginate(client.rest.repos.listReleases, {
 		owner: "ocaml",
 		per_page: 100,
 		repo: "opam"
 	});
 	if (data.length === 0) throw new Error("The GitHub API returned no releases for ocaml/opam. Retry the workflow and check GitHub's status if the problem persists.");
-	const releases = data.filter((release) => import_semver.satisfies(release.tag_name, semverRange, {
+	const releases = data.filter((item) => import_semver.satisfies(item.tag_name, range, {
 		includePrerelease: allowPrerelease,
 		loose: true
 	})).toSorted(({ tag_name: v1 }, { tag_name: v2 }) => import_semver.rcompare(v1, v2, { loose: true }));
-	if (releases.length === 0) throw new Error(`No opam release matched the built-in range '${semverRange}' (allow-prerelease-opam: ${allowPrerelease}, releases received: ${data.length}). Check opam releases and your setup-ocaml version.`);
-	const binarySuffix = PLATFORM === "windows" ? `${ARCHITECTURE}-${PLATFORM}.exe` : `${ARCHITECTURE}-${PLATFORM}`;
-	for (const release of releases) {
-		const asset = release.assets.find((a) => a.name.endsWith(binarySuffix));
+	if (releases.length === 0) throw new Error(`No opam release matched the built-in range '${range}' (allow-prerelease-opam: ${allowPrerelease}, releases received: ${data.length}). Check opam releases and your setup-ocaml version.`);
+	const suffix = host.platform === "windows" ? `${host.arch}-${host.platform}.exe` : `${host.arch}-${host.platform}`;
+	for (const item of releases) {
+		const asset = item.assets.find((candidate) => candidate.name.endsWith(suffix));
 		if (asset) {
-			const signature = release.assets.find((candidate) => candidate.name === `${asset.name}.sig`);
-			if (!signature) throw new Error(`Failed to find the signature '${asset.name}.sig' in the opam ${release.tag_name} release. Refusing to install an unsigned opam binary.`);
+			const signature = item.assets.find((candidate) => candidate.name === `${asset.name}.sig`);
+			if (!signature) throw new Error(`Failed to find the signature '${asset.name}.sig' in the opam ${item.tag_name} release. Refusing to install an unsigned opam binary.`);
 			return {
-				browserDownloadUrl: asset.browser_download_url,
-				signatureBrowserDownloadUrl: signature.browser_download_url,
-				version: release.tag_name
+				binaryUrl: asset.browser_download_url,
+				signatureUrl: signature.browser_download_url,
+				version: item.tag_name
 			};
 		}
 	}
-	throw new Error(`Failed to find opam binary for '${PLATFORM}' and '${ARCHITECTURE}'. Please check if this combination is supported by opam.`);
+	throw new Error(`Failed to find opam binary for '${host.platform}' and '${host.arch}'. Please check if this combination is supported by opam.`);
 };
-const acquireOpam = async ({ version, browserDownloadUrl, signatureBrowserDownloadUrl }) => {
+const acquire = async (target, release) => {
 	await group("Installing opam", async () => {
-		const cachedPath = find("opam", version, ARCHITECTURE);
-		const opam = PLATFORM === "windows" ? "opam.exe" : "opam";
-		if (cachedPath === "") {
-			const [downloadedPath, signaturePath, publicKeyPath] = await Promise.all([
-				downloadTool(browserDownloadUrl),
-				downloadTool(signatureBrowserDownloadUrl),
-				downloadTool(OPAM_DEV_PUBLIC_KEY_URL)
-			]);
-			info(`Downloaded opam ${version} from ${browserDownloadUrl}`);
-			await verifyOpamSignature(downloadedPath, signaturePath, publicKeyPath);
-			const newlyCachedPath = await cacheFile(downloadedPath, opam, "opam", version, ARCHITECTURE);
-			info(`Successfully cached opam to ${newlyCachedPath}`);
-			await promises$1.chmod(path.join(newlyCachedPath, opam), EXECUTABLE_PERMISSION);
-			addPath(newlyCachedPath);
-			info("Added opam to the path");
-		} else {
-			addPath(cachedPath);
+		const { binaryUrl, signatureUrl, version } = release;
+		const cachedDir = find("opam", version, target.arch);
+		if (cachedDir !== "") {
+			addPath(cachedDir);
 			info("Added cached opam to the path");
+			return;
 		}
+		const binName = target.platform === "windows" ? "opam.exe" : "opam";
+		const [binaryPath, signaturePath, publicKeyPath] = await Promise.all([
+			downloadTool(binaryUrl),
+			downloadTool(signatureUrl),
+			downloadTool(devPublicKeyUrl)
+		]);
+		info(`Downloaded opam ${version} from ${binaryUrl}`);
+		await verifySignatureExn(target, binaryPath, signaturePath, publicKeyPath);
+		const cached = await cacheFile(binaryPath, binName, "opam", version, target.arch);
+		info(`Successfully cached opam to ${cached}`);
+		await fs.chmod(path$1.join(cached, binName), executableMode);
+		addPath(cached);
+		info("Added opam to the path");
 	});
 };
-const initializeOpam = async (inputs, initialRepository) => {
+const init = async (target, initialRepo) => {
 	await group("Initialising opam state", async () => {
-		if (PLATFORM === "windows" && inputs.windowsEnvironment === "msys2") await installMsys2Packages(inputs.windowsCompiler);
-		if (PLATFORM !== "windows") try {
-			await installUnixSystemPackages(PLATFORM);
-		} catch (error) {
-			if (error instanceof Error) notice(`System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`);
-			await updateUnixPackageIndexFiles(PLATFORM);
-			await installUnixSystemPackages(PLATFORM);
-		}
-		const extraOptions = [];
-		if (PLATFORM === "windows") {
-			if (inputs.windowsEnvironment === "msys2") extraOptions.push(`--cygwin-location=${MSYS2_ROOT}`);
-			if (inputs.windowsEnvironment === "cygwin") extraOptions.push("--cygwin-internal-install");
-		}
-		if (inputs.opamDisableSandboxing) extraOptions.push("--disable-sandboxing");
+		await install(target);
+		const extraArgs = [];
+		if (target.platform === "windows") extraArgs.push(target.windowsEnv === "msys2" ? `--cygwin-location=${target.msys2Root}` : "--cygwin-internal-install");
+		else if (target.disableSandboxing) extraArgs.push("--disable-sandboxing");
 		await exec("opam", [
 			"init",
 			"--auto-setup",
 			"--bare",
-			...extraOptions,
+			...extraArgs,
 			"--enable-shell-hook",
-			...initialRepository ?? []
+			...initialRepo ?? []
 		]);
 	});
 };
-const setupOpam = async (inputs, release, initialRepository) => {
-	await acquireOpam(release);
-	await initializeOpam(inputs, initialRepository);
+/**
+* Downloads opam when needed and initialises the opam root.
+*
+* @param target - Resolved host and platform setup target.
+* @param release - Opam release whose binary is installed.
+* @param initialRepo - Repository passed to opam init, or null when reusing an existing root.
+*/
+const setup = async (target, release, initialRepo) => {
+	await acquire(target, release);
+	await init(target, initialRepo);
 };
-const installOcaml = async (ocamlCompiler, windowsCompiler) => {
+/**
+* Creates a local opam switch for the resolved compiler package.
+*
+* @param target - Resolved setup target used to decide whether system-msvc is added.
+* @param compiler - Compiler package passed to opam switch create.
+*/
+const installCompiler = async (target, compiler) => {
 	await group("Installing OCaml compiler", async () => {
-		const packages = [ocamlCompiler];
-		if (PLATFORM === "windows" && windowsCompiler === "msvc") packages.push("system-msvc");
+		const pkgs = target.platform === "windows" && target.windowsCompiler === "msvc" ? [compiler, "system-msvc"] : [compiler];
 		await exec("opam", [
 			"switch",
 			"--no-install",
-			`--packages=${packages.join(",")}`,
+			`--packages=${pkgs.join(",")}`,
 			"create",
 			"."
 		]);
 	});
 };
-const pin = async (fpaths) => {
-	if (fpaths.length === 0) return;
+/**
+* Pins each local opam file at its directory so opam can see the VCS.
+*
+* @param files - Absolute paths of the opam files to pin.
+*/
+const pin = async (files) => {
+	if (files.length === 0) return;
 	await group("Pinning local packages", async () => {
-		for (const fpath of fpaths) {
-			const fname = path.basename(fpath, ".opam");
-			const dname = path.dirname(fpath);
+		for (const file of files) {
+			const name = path$1.basename(file, ".opam");
+			const dir = path$1.dirname(file);
 			await exec("opam", [
 				"pin",
 				"--no-action",
 				"add",
-				`${fname}.dev`,
+				`${name}.dev`,
 				"."
-			], { cwd: dname });
+			], { cwd: dir });
 		}
 	});
 };
-const repositoryAdd = async (name, address) => {
+const addRepository = async (name, address) => {
 	await exec("opam", [
 		"repository",
-		"--all-switches",
+		allSwitchesFlag,
 		"--set-default",
 		"add",
 		name,
 		address
 	]);
 };
-const repositoryAddAll = async (repositories) => {
-	if (repositories.length === 0) return;
+/**
+* Adds opam repositories in order, from lowest priority to highest.
+*
+* @param repos - Repositories to add. The first entry has the lowest priority.
+*/
+const addRepositories = async (repos) => {
+	if (repos.length === 0) return;
 	await group("Initialising opam repositories", async () => {
-		for (const [name, address] of repositories) await repositoryAdd(name, address);
+		for (const [name, address] of repos) await addRepository(name, address);
 	});
 };
-const repositoryList = async () => {
+const listRepositories = async () => {
 	const { exitCode, stdout } = await getExecOutput("opam", [
 		"repository",
-		"--all-switches",
+		allSwitchesFlag,
 		"--short",
 		"list"
 	], {
 		ignoreReturnCode: true,
 		silent: true
 	});
-	if (exitCode === 0) return stdout.split("\n").map((repository) => repository.trim()).filter((repository) => repository.length > 0);
-	return [];
+	if (exitCode !== 0) return [];
+	return stdout.split("\n").map((repo) => repo.trim()).filter((repo) => repo.length > 0);
 };
-const repositoryRemoveAll = async () => {
+/** Removes every repository currently registered with opam. */
+const removeAllRepositories = async () => {
 	await group("Removing opam repositories", async () => {
-		const repositories = await repositoryList();
-		if (repositories.length > 0) await exec("opam", [
+		const repos = await listRepositories();
+		if (repos.length > 0) await exec("opam", [
 			"repository",
-			"--all-switches",
+			allSwitchesFlag,
 			"remove",
-			...repositories
+			...repos
 		]);
 	});
 };
+/** Updates the package lists of the configured opam repositories. */
 const update = async () => {
 	await group("Updating opam repositories", async () => {
 		await exec("opam", ["update"]);
@@ -7353,80 +7423,98 @@ const update = async () => {
 };
 
 // src/version.ts
-const isSemverValidRange = (semverVersion) => import_semver.validRange(semverVersion, { loose: true }) !== null;
-const parseCompilerVersion = (packagePath) => {
-	const opamVersion = path.basename(packagePath).replace("ocaml-base-compiler.", "");
-	const parsed = import_semver.parse(opamVersion.replace("~", "-"), { loose: true });
-	if (parsed === null) return;
-	const minor = parsed.major < 5 && parsed.minor < 10 ? `0${parsed.minor}` : parsed.minor;
-	const prerelease = parsed.prerelease.length > 0 ? `-${parsed.prerelease.join(".")}` : "";
-	return [`${parsed.major}.${minor}.${parsed.patch}${prerelease}`, opamVersion];
+const compilerPackagePrefix = "ocaml-base-compiler.";
+const normalisePrerelease = (version) => version.replaceAll(/(?<=[0-9A-Za-z])~/gu, "-");
+const isValidRange = (range) => import_semver.validRange(range, { loose: true }) !== null;
+const ofPackagePath = (pkgPath) => {
+	const base = path$1.posix.basename(pkgPath);
+	if (!base.startsWith(compilerPackagePrefix)) return null;
+	const opamVersion = base.slice(20);
+	const parsed = import_semver.parse(normalisePrerelease(opamVersion), { loose: true });
+	if (parsed === null) return null;
+	return [parsed.version, opamVersion];
 };
-const retrieveCompilerVersions = async (octokit, repo) => {
-	const { data: packages } = await octokit.rest.repos.getContent({
+const fetchVersions = async (client, repo) => {
+	const { data: entries } = await client.rest.repos.getContent({
 		owner: "ocaml",
 		path: "packages/ocaml-base-compiler",
 		repo
 	});
-	if (!Array.isArray(packages)) return /* @__PURE__ */ new Map();
-	return new Map(packages.values().map(({ path: packagePath }) => parseCompilerVersion(packagePath)).filter((entry) => entry !== void 0));
+	if (!Array.isArray(entries)) return /* @__PURE__ */ new Map();
+	return new Map(entries.values().map(({ path: pkgPath }) => ofPackagePath(pkgPath)).filter((entry) => entry !== null));
 };
-const matchVersion = (versions, semverVersion) => {
-	const semverVersions = versions.keys().toArray();
-	const stableMatch = import_semver.maxSatisfying(semverVersions, semverVersion, { loose: true });
-	if (stableMatch !== null) {
-		const opamVersion = versions.get(stableMatch);
-		if (opamVersion !== void 0) return opamVersion;
-	}
-	const prereleaseMatch = import_semver.maxSatisfying(semverVersions, semverVersion, {
+const findMatch = (versions, range) => {
+	const keys = [...versions.keys()];
+	const match = import_semver.maxSatisfying(keys, range, { loose: true }) ?? import_semver.maxSatisfying(keys, range, {
 		includePrerelease: true,
 		loose: true
 	});
-	if (prereleaseMatch !== null) {
-		const opamVersion = versions.get(prereleaseMatch);
-		if (opamVersion !== void 0) return opamVersion;
-	}
-	return null;
+	return match === null ? null : versions.get(match) ?? null;
 };
-const resolveVersion = async (octokit, semverVersion) => {
-	const versions = await retrieveCompilerVersions(octokit, "opam-repository");
-	const match = matchVersion(versions, semverVersion);
+const resolveVersionExn = async (client, range) => {
+	const versions = await fetchVersions(client, "opam-repository");
+	const match = findMatch(versions, range);
 	if (match !== null) return match;
-	const archivedVersions = await retrieveCompilerVersions(octokit, "opam-repository-archive");
-	for (const [key, opamVersion] of archivedVersions) if (!versions.has(key)) versions.set(key, opamVersion);
-	const archivedMatch = matchVersion(versions, semverVersion);
+	const archived = await fetchVersions(client, "opam-repository-archive");
+	const merged = new Map([...archived, ...versions]);
+	const archivedMatch = findMatch(merged, range);
 	if (archivedMatch !== null) return archivedMatch;
-	throw new Error(`Could not find any OCaml compiler version matching '${semverVersion}' in the opam-repository or opam-repository-archive. Please check if you specified a valid version number or version range.`);
+	throw new Error(`Could not find any OCaml compiler version matching '${range}' in the opam-repository or opam-repository-archive. Please check if you specified a valid version number or version range.`);
 };
-const resolveCompiler = async (octokit, ocamlCompiler) => {
-	const semverInput = ocamlCompiler.replace("~", "-");
-	if (isSemverValidRange(semverInput)) return `ocaml-base-compiler.${await resolveVersion(octokit, semverInput)}`;
-	return ocamlCompiler;
+/**
+* Resolves the ocaml-compiler input to an opam compiler package name.
+*
+* @param client - GitHub client used to read opam-repository.
+* @param spec - Version, version range, or explicit compiler package.
+* @returns An opam package name such as ocaml-base-compiler.5.5.0.
+*/
+const resolveExn = async (client, spec) => {
+	const range = normalisePrerelease(spec);
+	if (isValidRange(range)) {
+		const version = await resolveVersionExn(client, range);
+		return `${compilerPackagePrefix}${version}`;
+	}
+	return spec;
 };
 
 // src/installer.ts
-const OPAM_SOLVER_TIMEOUT = 600;
-const pathExists = async (filePath) => await promises$1.access(filePath).then(() => true, () => false);
-const planOpamSetup = ({ cacheRestored, rootInitialized, switchInitialized }) => {
+const solverTimeout = 600;
+const exists = async (filePath) => {
+	try {
+		await fs.access(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+};
+const inspectState = async (target, cacheRestored) => {
+	const [rootInitialized, switchInitialized] = await Promise.all([exists(joinPath(target.platform, target.opamRoot, "config")), exists(joinPath(target.platform, target.workspace, "_opam", ".opam-switch", "switch-config"))]);
+	return {
+		cacheRestored,
+		rootInitialized,
+		switchInitialized
+	};
+};
+const planOfState = ({ cacheRestored, rootInitialized, switchInitialized }, repos) => {
 	if (cacheRestored) return {
 		createSwitch: false,
-		initialiseWithFirstRepository: false,
-		repositories: "update"
+		initialRepo: null,
+		repoSync: "update"
 	};
 	return {
 		createSwitch: !switchInitialized,
-		initialiseWithFirstRepository: !rootInitialized,
-		repositories: rootInitialized || switchInitialized ? "replace-all" : "add-remaining"
+		initialRepo: rootInitialized ? null : repos[0],
+		repoSync: rootInitialized || switchInitialized ? "replace-all" : "add-remaining"
 	};
 };
-const syncRepositories = async (sync, repositories) => {
+const syncRepositories = async (sync, repos) => {
 	switch (sync) {
 		case "add-remaining":
-			await repositoryAddAll(repositories.slice(1));
+			await addRepositories(repos.slice(1));
 			break;
 		case "replace-all":
-			await repositoryRemoveAll();
-			await repositoryAddAll(repositories);
+			await removeAllRepositories();
+			await addRepositories(repos);
 			break;
 		case "update":
 			await update();
@@ -7434,24 +7522,31 @@ const syncRepositories = async (sync, repositories) => {
 		default: throw new Error(`Unhandled repository sync: ${String(sync)}`);
 	}
 };
-const installer = async (inputs) => {
-	const octokit = createOctokit(inputs.githubToken);
-	const [opamRelease, ocamlCompiler] = await Promise.all([findLatestOpamRelease(octokit, inputs.allowPrereleaseOpam), resolveCompiler(octokit, inputs.ocamlCompiler)]);
+/**
+* Sets up opam and the requested compiler, and restores caches when they are enabled.
+*
+* @param config - Action inputs that select the compiler, repositories, and caches.
+* @param options - Optional host environment and cache client overrides.
+*/
+const run$1 = async (config, { cacheClient = cache_exports, host = current() } = {}) => {
+	const target = toTarget(config, host);
+	const client = create(config.githubToken);
+	const [release, compiler] = await Promise.all([findLatestReleaseExn(client, config.allowPrereleaseOpam, target), resolveExn(client, config.ocamlCompiler)]);
 	if (isDebug()) exportVariable("OPAMVERBOSE", 1);
 	exportVariable("OPAMCOLOR", "always");
 	exportVariable("OPAMCONFIRMLEVEL", "unsafe-yes");
-	exportVariable("OPAMDOWNLOADJOBS", os$2.availableParallelism());
+	exportVariable("OPAMDOWNLOADJOBS", os.availableParallelism());
 	exportVariable("OPAMERRLOGLEN", 0);
 	exportVariable("OPAMEXTERNALSOLVER", "builtin-0install");
 	exportVariable("OPAMPRECISETRACKING", 1);
 	exportVariable("OPAMRETRIES", 10);
-	exportVariable("OPAMROOT", OPAM_ROOT);
-	exportVariable("OPAMSOLVERTIMEOUT", OPAM_SOLVER_TIMEOUT);
+	exportVariable("OPAMROOT", target.opamRoot);
+	exportVariable("OPAMSOLVERTIMEOUT", solverTimeout);
 	exportVariable("OPAMYES", 1);
-	if (PLATFORM === "windows") {
-		exportVariable("HOME", process$2.env.USERPROFILE);
+	if (target.platform === "windows") {
+		exportVariable("HOME", target.userProfile);
 		exportVariable("MSYS", "winsymlinks:native");
-		if (inputs.windowsEnvironment === "cygwin") exportVariable("CYGWIN", "winsymlinks:native");
+		if (target.windowsEnv === "cygwin") exportVariable("CYGWIN", "winsymlinks:native");
 		await group("Configuring Windows symlink settings", async () => {
 			await exec("fsutil", [
 				"behavior",
@@ -7472,33 +7567,36 @@ const installer = async (inputs) => {
 			]);
 		});
 	}
-	const cacheKey = inputs.cache ? await restoreOpamCache(inputs, opamRelease.version, ocamlCompiler) : null;
-	const [rootInitialized, switchInitialized] = await Promise.all([pathExists(path.join(OPAM_ROOT, "config")), pathExists(path.join(GITHUB_WORKSPACE, "_opam", ".opam-switch", "switch-config"))]);
-	const plan = planOpamSetup({
-		cacheRestored: cacheKey !== null,
-		rootInitialized,
-		switchInitialized
-	});
-	await setupOpam(inputs, opamRelease, plan.initialiseWithFirstRepository ? inputs.opamRepositoriesLowestPriorityFirst[0] : void 0);
-	if (PLATFORM === "windows" && inputs.windowsEnvironment === "cygwin") {
-		await promises$1.writeFile(CYGWIN_BASH_ENV, "set -o igncr");
-		exportVariable("BASH_ENV", CYGWIN_BASH_ENV);
-		addPath(CYGWIN_ROOT_BIN);
+	const opamCache = config.cache.kind === "enabled" ? await restoreOpam({
+		compiler,
+		target,
+		client: cacheClient,
+		opamVersion: release.version,
+		prefix: config.cache.prefix,
+		repos: config.opamRepositories
+	}) : null;
+	const state = await inspectState(target, opamCache !== null && opamCache.hit !== null);
+	const plan = planOfState(state, config.opamRepositories);
+	await setup(target, release, plan.initialRepo);
+	if (target.platform === "windows" && target.windowsEnv === "cygwin") {
+		await fs.writeFile(target.cygwinBashEnv, "set -o igncr");
+		exportVariable("BASH_ENV", target.cygwinBashEnv);
+		addPath(target.cygwinRootBin);
 	}
-	await syncRepositories(plan.repositories, inputs.opamRepositoriesLowestPriorityFirst);
+	await syncRepositories(plan.repoSync, config.opamRepositories);
 	if (plan.createSwitch) {
-		await installOcaml(ocamlCompiler, inputs.windowsCompiler);
-		if (inputs.cache) await saveOpamCache(inputs, opamRelease.version, ocamlCompiler);
+		await installCompiler(target, compiler);
+		if (opamCache !== null) await saveOpam(opamCache.spec, cacheClient);
 	}
-	if (inputs.duneCache) {
-		await restoreDuneCache(inputs.cachePrefix, ocamlCompiler);
-		await installDune();
-		exportVariable("DUNE_CACHE_ROOT", DUNE_CACHE_ROOT);
+	if (config.cache.kind === "enabled" && config.cache.dune) {
+		await restoreDune(target, config.cache.prefix, compiler, cacheClient);
+		await install$1();
+		exportVariable("DUNE_CACHE_ROOT", target.duneCacheRoot);
 	}
 	exportVariable("CLICOLOR_FORCE", "1");
-	if (inputs.opamPin) {
-		const fnames = await (await create(inputs.opamLocalPackages)).glob();
-		await pin(fnames);
+	if (config.opamPin.kind === "enabled") {
+		const files = await (await create$1(config.opamPin.localPackages)).glob();
+		await pin(files);
 	}
 	await exec("opam", ["config", "report"]);
 };
@@ -7506,12 +7604,13 @@ const installer = async (inputs) => {
 // src/index.ts
 const run = async () => {
 	try {
-		const inputs = readInputs();
-		await installer(inputs);
-		process$2.exit(0);
+		const host = current();
+		const config = ofEnvExn(host.platform);
+		await run$1(config, { host });
+		process$1.exit(0);
 	} catch (error$1) {
-		if (error$1 instanceof Error) error(error$1.message);
-		process$2.exit(1);
+		error(error$1 instanceof Error ? error$1.message : String(error$1));
+		process$1.exit(1);
 	}
 };
 run();

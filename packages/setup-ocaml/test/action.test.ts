@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import path from "node:path";
 import * as process from "node:process";
 
+import type { DownloadOptions } from "@actions/cache";
 import {
   afterEach,
   beforeEach,
@@ -11,40 +12,53 @@ import {
   it,
 } from "vite-plus/test";
 
-import { ARCHITECTURE, PLATFORM } from "../src/constants.js";
-import { readInputs } from "../src/inputs.js";
-import { installer } from "../src/installer.js";
+import * as dune from "../src/dune.js";
+import * as environment from "../src/environment.js";
+import * as inputs from "../src/inputs.js";
+import * as installer from "../src/installer.js";
 import { githubRequests, runnerRoot, setInputs } from "./runner.js";
 
-const recorded = vi.hoisted(() => ({
-  cacheEntries: new Set<string>(),
-  transcript: [] as string[],
-}));
+const { arch, platform } = environment.current();
 
-vi.mock(import("@actions/cache"), () => ({
+const cacheEntries = new Set<string>();
+const transcript: string[] = [];
+let flushStdout = () => {};
+
+const recordingCache = {
   isFeatureAvailable: () => true,
-  // oxlint-disable-next-line require-await -- mirrors the asynchronous @actions/cache API
-  restoreCache: async (paths, key, restoreKeys = [], options = {}) => {
+  // oxlint-disable-next-line require-await -- the Actions cache API returns a promise and this client only records
+  restoreCache: async (
+    paths: string[],
+    key: string,
+    restoreKeys: string[] = [],
+    options: DownloadOptions = {}
+  ) => {
+    flushStdout();
+
     const hit = [key, ...restoreKeys].find((candidate) =>
-      [...recorded.cacheEntries].some((entry) => entry.startsWith(candidate))
+      [...cacheEntries].some((entry) => entry.startsWith(candidate))
     );
+
     const mode = options.lookupOnly === true ? "look up" : "restore";
-    recorded.transcript.push(
+    transcript.push(
       `cache ${mode} ${key}: ${hit === undefined ? "miss" : "hit"}`,
       ...paths.map((cachePath) => `  ${cachePath}`)
     );
+
     return hit;
   },
-  // oxlint-disable-next-line require-await -- mirrors the asynchronous @actions/cache API
-  saveCache: async (paths, key) => {
-    recorded.cacheEntries.add(key);
-    recorded.transcript.push(
+  // oxlint-disable-next-line require-await -- the Actions cache API returns a promise and this client only records
+  saveCache: async (paths: string[], key: string) => {
+    flushStdout();
+    cacheEntries.add(key);
+    transcript.push(
       `cache save ${key}`,
       ...paths.map((cachePath) => `  ${cachePath}`)
     );
+
     return 1;
   },
-}));
+};
 
 const workspace = path.join(runnerRoot, "workspace");
 const home = path.join(runnerRoot, "home");
@@ -55,8 +69,8 @@ let savedEnvironment: NodeJS.ProcessEnv = {};
 const normalise = (text: string) =>
   text
     .replaceAll(runnerRoot, "<runner>")
-    .replaceAll(new RegExp(`\\b${PLATFORM}\\b`, "gu"), "<platform>")
-    .replaceAll(new RegExp(`\\b${ARCHITECTURE}\\b`, "gu"), "<arch>")
+    .replaceAll(new RegExp(`\\b${platform}\\b`, "gu"), "<platform>")
+    .replaceAll(new RegExp(`\\b${arch}\\b`, "gu"), "<arch>")
     .replaceAll(/\b[0-9a-f]{64}\b/gu, "<sha256>")
     .replaceAll(/(?<=opam cache key: <platform>,)[^,]+/gu, "<os-release>");
 
@@ -64,9 +78,11 @@ const resetRunner = () => {
   for (const entry of fs.readdirSync(runnerRoot)) {
     fs.rmSync(path.join(runnerRoot, entry), { force: true, recursive: true });
   }
+
   for (const directory of [home, workspace]) {
     fs.mkdirSync(directory, { recursive: true });
   }
+
   for (const file of [
     "github-env",
     "github-path",
@@ -75,8 +91,9 @@ const resetRunner = () => {
   ]) {
     fs.writeFileSync(path.join(runnerRoot, file), "");
   }
+
   for (const version of ["2.6.1", "2.7.0-alpha1"]) {
-    const directory = path.join(toolCache, "opam", version, ARCHITECTURE);
+    const directory = path.join(toolCache, "opam", version, arch);
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(`${directory}.complete`, "");
     fs.writeFileSync(
@@ -92,24 +109,28 @@ const resetRunner = () => {
   }
 };
 
-const runAction = async (inputs: Record<string, string> = {}) => {
-  setInputs(inputs);
+const runAction = async (overrides: Record<string, string> = {}) => {
+  setInputs(overrides);
   githubRequests.length = 0;
-  recorded.transcript.length = 0;
+  transcript.length = 0;
+
   try {
-    await installer(readInputs());
+    await installer.run(inputs.ofEnvExn(), { cacheClient: recordingCache });
   } catch (error) {
-    recorded.transcript.push(
+    flushStdout();
+    transcript.push(
       `error: ${error instanceof Error ? error.message : String(error)}`
     );
   }
-  return normalise(
-    [...githubRequests.toSorted(), ...recorded.transcript].join("\n")
-  );
+
+  flushStdout();
+
+  return normalise([...githubRequests.toSorted(), ...transcript].join("\n"));
 };
 
 const readCommandFile = (name: string) => {
   const text = fs.readFileSync(path.join(runnerRoot, name), "utf-8");
+
   return normalise(
     text
       .replaceAll(
@@ -142,31 +163,38 @@ const givenLocalSwitch = () => {
 describe("setup-ocaml action", () => {
   beforeEach(() => {
     savedEnvironment = { ...process.env };
-    recorded.cacheEntries.clear();
+    cacheEntries.clear();
+    transcript.length = 0;
     resetRunner();
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      for (const line of String(chunk).split("\n")) {
-        if (line.startsWith("[command]")) {
-          recorded.transcript.push(line.replace(/^\[command\]\S*\//u, ""));
-        } else if (
-          /^::(?:error|warning|notice)::|^::debug::(?:opam|dune) cache key/u.test(
-            line
-          )
-        ) {
-          recorded.transcript.push(line);
+    const stdoutWrite = vi.spyOn(process.stdout, "write");
+    flushStdout = () => {
+      for (const call of stdoutWrite.mock.calls) {
+        for (const line of String(call[0]).split("\n")) {
+          if (line.startsWith("[command]")) {
+            transcript.push(line.replace(/^\[command\]\S*\//u, ""));
+          } else if (
+            /^::(?:error|warning|notice)::|^::debug::(?:opam|dune) cache key/u.test(
+              line
+            )
+          ) {
+            transcript.push(line);
+          }
         }
       }
-      return true;
-    });
+
+      stdoutWrite.mockClear();
+    };
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+
     for (const name of Object.keys(process.env)) {
       if (!(name in savedEnvironment)) {
         Reflect.deleteProperty(process.env, name);
       }
     }
+
     Object.assign(process.env, savedEnvironment);
   });
 
@@ -227,6 +255,7 @@ describe("setup-ocaml action", () => {
   it("adds repositories from the lowest to the highest priority", async () => {
     const opamRepositories =
       "overlay: https://example.com/overlay\ndefault: https://opam.ocaml.org";
+
     await expect(
       runAction({ cache: "false", "opam-repositories": opamRepositories })
     ).resolves.toMatchInlineSnapshot(`
@@ -324,30 +353,37 @@ describe("setup-ocaml action", () => {
 
   it("resolves the ocaml-compiler input to a compiler package", async () => {
     const lines = [];
+
     for (const ocamlCompiler of [
       "4.08",
       "4.14.x",
       "5",
       "5.6",
+      "5.6.0~alpha1",
       "4.02",
+      "~4.02.2",
       "3.12",
       "ocaml-variants.5.5.0+options,ocaml-option-flambda",
       "6",
     ]) {
-      // oxlint-disable-next-line no-await-in-loop -- every run resets the one fake runner
+      // oxlint-disable-next-line no-await-in-loop -- the cases share one fake runner and must run one at a time
       const output = await runAction({
         cache: "false",
         "ocaml-compiler": ocamlCompiler,
       });
+
       const result =
         /(?<=--packages=)\S+/u.exec(output)?.[0] ??
         /(?<=^error: ).*$/mu.exec(output)?.[0] ??
         output;
+
       lines.push(ocamlCompiler, `  ${result}`);
+
       if (output.includes("opam-repository-archive")) {
         lines.push("  (looked up in opam-repository-archive)");
       }
     }
+
     expect(lines.join("\n")).toMatchInlineSnapshot(`
     4.08
       ocaml-base-compiler.4.08.1
@@ -357,7 +393,12 @@ describe("setup-ocaml action", () => {
       ocaml-base-compiler.5.5.0
     5.6
       ocaml-base-compiler.5.6.0~alpha1
+    5.6.0~alpha1
+      ocaml-base-compiler.5.6.0~alpha1
     4.02
+      ocaml-base-compiler.4.02.3
+      (looked up in opam-repository-archive)
+    ~4.02.2
       ocaml-base-compiler.4.02.3
       (looked up in opam-repository-archive)
     3.12
@@ -405,6 +446,7 @@ describe("setup-ocaml action", () => {
     for (const name of ["foo.opam", "bar.opam"]) {
       fs.writeFileSync(path.join(workspace, name), "");
     }
+
     await expect(
       runAction({
         cache: "false",
@@ -419,5 +461,53 @@ describe("setup-ocaml action", () => {
     opam pin --no-action add foo.dev .
     opam config report
   `);
+  });
+
+  it("skips pinning local packages when opam-pin is false", async () => {
+    fs.writeFileSync(path.join(workspace, "foo.opam"), "");
+
+    await expect(
+      runAction({
+        cache: "false",
+        "opam-local-packages": path.join(workspace, "*.opam"),
+        "opam-pin": "false",
+      })
+    ).resolves.toMatchInlineSnapshot(`
+    GET /repos/ocaml/opam-repository/contents/packages/ocaml-base-compiler
+    GET /repos/ocaml/opam/releases
+    opam init --auto-setup --bare --enable-shell-hook default https://opam.ocaml.org
+    opam switch --no-install --packages=ocaml-base-compiler.5.5.0 create .
+    opam config report
+  `);
+  });
+
+  it("trims and saves the Dune cache in the post step when state is present", async () => {
+    setInputs();
+    githubRequests.length = 0;
+    transcript.length = 0;
+    process.env.PATH = `${path.join(toolCache, "opam", "2.6.1", arch)}${path.delimiter}${process.env.PATH ?? ""}`;
+    process.env["STATE_dune-cache-key"] = "v3-setup-ocaml-dune-key";
+
+    await dune.post(environment.current(), recordingCache);
+    flushStdout();
+
+    expect(normalise([...githubRequests.toSorted(), ...transcript].join("\n")))
+      .toMatchInlineSnapshot(`
+      GET /repos/ocaml/example/actions/runs/123/jobs
+      opam exec -- dune cache trim --size=2500MB
+      cache save v3-setup-ocaml-dune-key
+        <runner>/home/.cache/dune
+    `);
+  });
+
+  it("skips the post step when no Dune cache key was recorded", async () => {
+    setInputs();
+    githubRequests.length = 0;
+    transcript.length = 0;
+
+    await dune.post(environment.current(), recordingCache);
+    flushStdout();
+
+    expect([...githubRequests, ...transcript]).toStrictEqual([]);
   });
 });

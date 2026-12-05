@@ -1,75 +1,74 @@
+import { Buffer } from "node:buffer";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
 import * as core from "@actions/core";
+import type { ExecOptions } from "@actions/exec";
 import { exec, getExecOutput } from "@actions/exec";
 
-import type { PLATFORM } from "./constants.js";
-import { MSYS2_ROOT, RUNNER_ENVIRONMENT } from "./constants.js";
-import type { WindowsCompiler } from "./inputs.js";
+import type * as environment from "./environment.js";
+import type * as inputs from "./inputs.js";
 
-type UnixPlatform = Exclude<typeof PLATFORM, "windows">;
-
-const retrieveInstallableAptPackages = async (packages: string[]) => {
-  const output = await getExecOutput("apt-cache", [
+const findInstallableApt = async (pkgs: readonly string[]) => {
+  const { stdout } = await getExecOutput("apt-cache", [
     "show",
     "--no-all-versions",
-    ...packages,
+    ...pkgs,
   ]);
-  const installablePackages = new Set(
-    output.stdout
+
+  const available = new Set(
+    stdout
       .split("\n")
       .filter((line) => line.startsWith("Package: "))
-      .map((line) => line.slice("Package: ".length))
+      .map((line) => line.slice("Package: ".length).trim())
   );
-  return packages.filter((packageName) => installablePackages.has(packageName));
+
+  return pkgs.filter((pkg) => available.has(pkg));
 };
 
-const skipPackageManagement = async () => {
-  // Skip package management if running in a self-hosted environment or in a
-  // github-hosted Docker container.
-  let isContainerRunner = false;
+const isContainer = async () => {
   try {
     await fs.access("/.dockerenv", fs.constants.R_OK);
-    isContainerRunner = true;
+
+    return true;
   } catch {
-    isContainerRunner = false;
+    return false;
   }
-  return RUNNER_ENVIRONMENT === "self-hosted" || isContainerRunner;
+};
+
+const execBestEffort = async (
+  command: string,
+  args: string[],
+  options?: ExecOptions
+) => {
+  try {
+    await exec(command, args, options);
+  } catch (error) {
+    if (error instanceof Error) {
+      core.info(error.message);
+    }
+  }
 };
 
 const disableManDbAutoUpdate = async () => {
-  try {
-    await exec("sudo", ["debconf-communicate"], {
-      input: Buffer.from("set man-db/auto-update false"),
-    });
-  } catch (error) {
-    if (error instanceof Error) {
-      core.info(error.message);
-    }
-  }
-  try {
-    await exec("sudo", ["dpkg-reconfigure", "man-db"]);
-  } catch (error) {
-    if (error instanceof Error) {
-      core.info(error.message);
-    }
-  }
+  await execBestEffort("sudo", ["debconf-communicate"], {
+    input: Buffer.from("set man-db/auto-update false"),
+  });
+  await execBestEffort("sudo", ["dpkg-reconfigure", "man-db"]);
 };
 
-export const installUnixSystemPackages = async (platform: UnixPlatform) => {
-  if (await skipPackageManagement()) {
-    return;
-  }
+const installUnix = async (platform: environment.UnixPlatform) => {
   switch (platform) {
     case "linux": {
       await disableManDbAutoUpdate();
-      const optionalDependencies = await retrieveInstallableAptPackages([
+
+      const optional = await findInstallableApt([
         "darcs",
         "g++-multilib",
         "gcc-multilib",
         "mercurial",
       ]);
+
       await exec("sudo", [
         "apt-get",
         "--yes",
@@ -77,14 +76,16 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
         "bubblewrap",
         "musl-tools",
         "rsync",
-        ...optionalDependencies,
+        ...optional,
       ]);
       break;
     }
+
     case "macos": {
       await exec("brew", ["install", "darcs", "mercurial"]);
       break;
     }
+
     default: {
       const unreachable: never = platform;
       throw new Error(`Unhandled platform: ${String(unreachable)}`);
@@ -92,41 +93,62 @@ export const installUnixSystemPackages = async (platform: UnixPlatform) => {
   }
 };
 
-export const installMsys2Packages = async (
-  windowsCompiler: WindowsCompiler
-) => {
-  // Install the same base packages that opam's --cygwin-internal-install
-  // provides for Cygwin (see opamInitDefaults.ml required_packages_for_cygwin).
-  // MSYS2 packages are installed to C:\msys64 which is outside the opam cache,
-  // so they must be pre-installed. MSVC builds use cl.exe instead of GCC.
-  const packages = ["make", "tar", "unzip", "rsync"];
-  if (windowsCompiler === "mingw") {
-    packages.push("mingw-w64-x86_64-gcc");
-  }
-  await exec(path.join(MSYS2_ROOT, "usr", "bin", "pacman.exe"), [
-    "-S",
-    "--noconfirm",
-    "--needed",
-    ...packages,
-  ]);
-};
-
-export const updateUnixPackageIndexFiles = async (platform: UnixPlatform) => {
-  if (await skipPackageManagement()) {
-    return;
-  }
+const updateUnixIndex = async (platform: environment.UnixPlatform) => {
   switch (platform) {
     case "linux": {
       await exec("sudo", ["apt-get", "update"]);
       break;
     }
+
     case "macos": {
       await exec("brew", ["update"]);
       break;
     }
+
     default: {
       const unreachable: never = platform;
       throw new Error(`Unhandled platform: ${String(unreachable)}`);
     }
+  }
+};
+
+/**
+ * Installs system packages required by opam for the target platform.
+ *
+ * @param target - Resolved host and platform setup target.
+ */
+export const install = async (target: inputs.Target) => {
+  if (target.platform === "windows") {
+    if (target.windowsEnv === "msys2") {
+      const pkgs = ["make", "tar", "unzip", "rsync"];
+
+      if (target.windowsCompiler === "mingw") {
+        pkgs.push("mingw-w64-x86_64-gcc");
+      }
+
+      await exec(
+        path.win32.join(target.msys2Root, "usr", "bin", "pacman.exe"),
+        ["-S", "--noconfirm", "--needed", ...pkgs]
+      );
+    }
+
+    return;
+  }
+
+  if (target.runner === "self-hosted" || (await isContainer())) {
+    return;
+  }
+
+  try {
+    await installUnix(target.platform);
+  } catch (error) {
+    if (error instanceof Error) {
+      core.notice(
+        `System package installation failed. Re-synchronizing package index files and retrying installation. Error details: ${error.message.toLocaleLowerCase()}`
+      );
+    }
+
+    await updateUnixIndex(target.platform);
+    await installUnix(target.platform);
   }
 };

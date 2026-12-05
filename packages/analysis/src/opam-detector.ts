@@ -6,57 +6,69 @@ import {
 import { PackageURL } from "packageurl-js";
 import { z } from "zod";
 
-const OpamDependencySchema = z.object({
+const dependencySchema = z.object({
   get dependencies() {
-    return z.array(OpamDependencySchema);
+    return z.array(dependencySchema);
   },
   name: z.string(),
   version: z.string(),
 });
-type OpamDependency = z.infer<typeof OpamDependencySchema>;
 
-export const OpamOutputSchema = z.object({
-  tree: z.array(OpamDependencySchema),
+type Dependency = z.infer<typeof dependencySchema>;
+
+export const outputSchema = z.object({
+  tree: z.array(dependencySchema),
 });
-type OpamOutput = z.infer<typeof OpamOutputSchema>;
 
-const parseDependencies = (
+type Output = z.infer<typeof outputSchema>;
+
+const purlOfDependency = ({ name, version }: Dependency) =>
+  new PackageURL("opam", undefined, name, version, undefined, undefined);
+
+const collect = (
   cache: PackageCache,
-  dependencies: OpamDependency[]
-): Package[] => {
-  const packages = dependencies.map((dependency) => {
-    const purl = new PackageURL(
-      "opam",
-      undefined,
-      dependency.name,
-      dependency.version,
-      undefined,
-      undefined
-    );
-    if (cache.hasPackage(purl)) {
-      return cache.package(purl);
-    }
-    const pkgs = new Set(parseDependencies(cache, dependency.dependencies));
-    return cache.package(purl).dependsOnPackages(pkgs.values().toArray());
-  });
-  return packages;
-};
+  expanded: Set<string>,
+  deps: readonly Dependency[]
+) =>
+  deps.map((dep) => {
+    const pkg = cache.package(purlOfDependency(dep));
+    const id = pkg.packageID();
 
-export const createBuildTarget = (output: OpamOutput, filePath: string) => {
-  const opamPackage = output.tree.at(0);
-  if (!opamPackage) {
+    if (dep.dependencies.length === 0 || expanded.has(id)) {
+      return pkg;
+    }
+
+    expanded.add(id);
+
+    const nested: Package[] = collect(cache, expanded, dep.dependencies);
+
+    return pkg.dependsOnPackages([...new Set(nested)]);
+  });
+
+/**
+ * Builds a dependency-submission target from one opam tree.
+ *
+ * @param t - Parsed opam tree for a single package file.
+ * @param filePath - Package file path relative to the workspace.
+ * @returns The build target and its direct dependencies.
+ */
+export const toBuildTargetExn = (t: Output, filePath: string) => {
+  const [root] = t.tree;
+
+  if (root === undefined) {
     throw new Error(
       "No opam dependencies were found. Please ensure the opam file is valid and contains dependencies."
     );
   }
+
   const cache = new PackageCache();
-  const topLevelDependencies = parseDependencies(
-    cache,
-    opamPackage.dependencies
-  );
-  const buildTarget = new BuildTarget(opamPackage.name, filePath);
-  for (const topLevelDependency of topLevelDependencies) {
-    buildTarget.addBuildDependency(topLevelDependency);
+  const expanded = new Set<string>();
+  const directDeps = collect(cache, expanded, root.dependencies);
+  const target = new BuildTarget(root.name, filePath);
+
+  for (const dep of directDeps) {
+    target.addBuildDependency(dep);
   }
-  return buildTarget;
+
+  return target;
 };

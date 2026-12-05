@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { toCygwinPath, toMsysPath } from "./paths.js";
+import * as paths from "./paths.js";
 
 describe("Windows path conversion", () => {
   it("converts Windows paths for MSYS2 and Cygwin", () => {
@@ -8,15 +8,17 @@ describe("Windows path conversion", () => {
       String.raw`D:\a\setup-ocaml\setup-ocaml\_opam`,
       String.raw`C:\Users\runneradmin\AppData\Local\Temp\gpg`,
     ];
+
     const output = windowsPaths
-      .map((windowsPath) =>
+      .map((winPath) =>
         [
-          windowsPath,
-          `  msys2:  ${toMsysPath(windowsPath)}`,
-          `  cygwin: ${toCygwinPath(windowsPath)}`,
+          winPath,
+          `  msys2:  ${paths.toMsys(winPath)}`,
+          `  cygwin: ${paths.toCygwin(winPath)}`,
         ].join("\n")
       )
       .join("\n");
+
     expect(output).toMatchInlineSnapshot(`
     D:\\a\\setup-ocaml\\setup-ocaml\\_opam
       msys2:  /d/a/setup-ocaml/setup-ocaml/_opam
