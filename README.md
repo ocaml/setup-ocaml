@@ -156,7 +156,7 @@ steps:
 
 The `ocaml-compiler` input supports the Semantic Versioning Specification, for more detailed examples please refer to the [documentation](https://github.com/npm/node-semver#ranges).
 
-When a version range is used (e.g., `5`, `5.5.x`), the highest matching version from the opam-repository is always selected.
+When a version range is used (e.g., `5`, `5.5.x`), the highest matching version from the opam-repository is always selected. For compiler variants or custom repositories (such as [OxCaml](EXAMPLES.md#using-oxcaml)), always pass the full opam package name (e.g., `ocaml-variants.5.4.0+ox`), as `+` suffixes are otherwise ignored as SemVer build metadata.
 
 > [!WARNING]
 > Version numbers containing a dot **must be quoted** in YAML to avoid being parsed as floats. For example, an unquoted `5.10` is parsed as the float `5.1`, which would silently resolve to the latest `5.1.x` compiler instead of `5.10.x`. To be safe, always quote version values:
